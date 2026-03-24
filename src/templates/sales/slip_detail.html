@@ -1,0 +1,599 @@
+{% extends "base.html" %}
+{% block title %}伝票 {{ slip.slip_no }}{% endblock %}
+{% block content %}
+<div class="grid cols-4" style="margin-bottom: 18px;">
+  <div class="panel"><div class="muted">伝票</div><div class="kpi">{{ slip.slip_no }}</div></div>
+  <div class="panel"><div class="muted">卓 / 人数</div><div class="kpi">{{ slip.table.table_code }} / {{ slip.guest_count }}名</div></div>
+  <div class="panel"><div class="muted">終了予定</div><div class="kpi">{{ slip.planned_end_at|date:"m/d H:i" }}</div><div class="muted">残り {{ remaining_minutes }}分</div></div>
+  <div class="panel"><div class="muted">最終金額</div><div class="kpi">¥{{ slip.final_total_amount }}</div></div>
+</div>
+
+<div class="grid cols-2" style="margin-bottom: 18px;">
+  <div class="panel">
+    <h2>伝票明細</h2>
+    <table class="table">
+      <thead><tr><th>時刻</th><th>品目</th><th>数量</th><th>対象</th><th>小計</th></tr></thead>
+      <tbody>
+        {% for item in slip.items.all %}
+          <tr>
+            <td>{{ item.recorded_at|default:item.created_at|date:"H:i" }}</td>
+            <td>{{ item.item_name }}</td>
+            <td>{{ item.quantity }}</td>
+            <td>{% if item.employee %}{{ item.employee.display_name }}{% else %}卓全体{% endif %}</td>
+            <td>¥{{ item.line_subtotal }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="5">明細なし</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <div style="margin-top: 14px;" class="muted">
+      小計 ¥{{ slip.subtotal_amount }} / TAX ¥{{ slip.tax_amount }} / 正規請求 ¥{{ slip.regular_total_amount }}
+    </div>
+  </div>
+  <div class="panel" id="casts">
+    <h2>在席キャスト履歴</h2>
+    <table class="table">
+      <thead><tr><th>キャスト</th><th>IN</th><th>OUT</th><th>滞在時間</th></tr></thead>
+      <tbody>
+      {% for row in seat_history_rows %}
+        <tr>
+          <td>
+            {{ row.employee.display_name }}
+            {% if row.has_honshi %}<span class="cast-mark honshi">（本）</span>{% endif %}
+            {% if row.has_jonai %}<span class="cast-mark jonai">（場）</span>{% endif %}
+          </td>
+          <td>{{ row.assigned_at|date:"H:i" }}</td>
+          <td>{% if row.unassigned_at %}{{ row.unassigned_at|date:"H:i" }}{% else %}在席中{% endif %}</td>
+          <td>{{ row.duration_label }}</td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="4">まだ登録なし</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="grid cols-2" style="margin-bottom: 16px;">
+  <div class="panel" id="discount">
+    <h2>値引き</h2>
+    <div class="muted" style="margin-bottom: 10px;">端数カットは、請求額の {{ rounding_max_rate_percent }}% 以内で最大の切り捨て候補を自動提案します。</div>
+      <div class="discount-grid">
+        {% for row in discount_rows %}
+          <div class="discount-row">
+            <div class="discount-cell reason">
+              <button
+                type="button"
+                class="choice-pill discount-reason-button {% if row.is_active %}active{% endif %}"
+                data-discount-reason="{{ row.value }}"
+                onclick="toggleDiscountReason(this)"
+              >{{ row.label }}</button>
+            </div>
+            <div class="discount-cell detail">
+              {% if row.is_other %}
+                <input
+                  type="text"
+                  id="discount-reason-text-input"
+                  maxlength="255"
+                  value="{{ discount_reason_text_value }}"
+                  placeholder="理由詳細"
+                  {% if not row.is_active %}disabled{% endif %}
+                  oninput="syncDiscountInputs()"
+                >
+              {% endif %}
+            </div>
+            <div class="discount-cell amount">
+              <input
+                type="number"
+                id="discount-amount-{{ row.value }}"
+                min="0"
+                value="{{ row.amount }}"
+                placeholder="値引き額"
+                {% if not row.is_active %}disabled{% endif %}
+                oninput="syncDiscountInputs()"
+              >
+            </div>
+          </div>
+        {% endfor %}
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>取消</h2>
+    <form method="post" action="{% url 'sales:cancel_slip' slip.id %}">
+      {% csrf_token %}
+      <div class="form-grid">
+        {% for field in cancel_form %}
+          <div><label>{{ field.label }}</label>{{ field }}</div>
+        {% endfor %}
+      </div>
+      <div style="margin-top:12px;"><button type="submit" class="danger">伝票取消</button></div>
+    </form>
+  </div>
+</div>
+<div class="panel" id="checkout">
+  <h2>会計確定</h2>
+  <form method="post" action="{% url 'sales:checkout_slip' slip.id %}" id="checkout-form">
+    {% csrf_token %}
+    <input type="hidden" name="rounding_amount" id="checkout-rounding-amount" value="{{ discount_breakdown.rounding }}">
+    <input type="hidden" name="service_amount" id="checkout-service-amount" value="{{ discount_breakdown.service }}">
+    <input type="hidden" name="coupon_amount" id="checkout-coupon-amount" value="{{ discount_breakdown.coupon }}">
+    <input type="hidden" name="other_amount" id="checkout-other-amount" value="{{ discount_breakdown.other }}">
+    <input type="hidden" name="other_reason_text" id="checkout-other-reason-text" value="{{ discount_reason_text_value }}">
+    <div class="checkout-layout">
+      <div class="checkout-summary">
+        <div class="summary-row"><span>正規請求額</span><strong>¥{{ slip.regular_total_amount }}</strong></div>
+        <div class="summary-row discount-value"><span>値引き</span><strong>-¥{{ discount_amount_value }}</strong></div>
+        <div class="summary-row"><span>値引き後金額</span><strong id="discounted-total">¥{{ discounted_total_value }}</strong></div>
+        <div class="summary-row"><span>カード手数料加算</span><strong id="card-fee-amount">¥0</strong></div>
+        <div class="summary-row total"><span>お会計金額</span><strong id="checkout-total">¥{{ discounted_total_value }}</strong></div>
+      </div>
+      <div class="checkout-actions">
+        <div>
+          <label>支払方法</label>
+          <input type="checkbox" name="apply_customer_card_fee" id="id_apply_customer_card_fee" hidden>
+          <div class="choice-grid payment-mode-grid">
+            <button type="button" class="choice-pill active" data-payment-mode="cash" onclick="selectPaymentMode(this)">現金</button>
+            <button type="button" class="choice-pill" data-payment-mode="customer" onclick="selectPaymentMode(this)">カード利用（手数料加算）</button>
+            <button type="button" class="choice-pill" data-payment-mode="store" onclick="selectPaymentMode(this)">カード利用（手数料店舗負担）</button>
+          </div>
+        </div>
+        <div class="form-grid">
+          <div>
+            <label>現金</label>
+            <input type="number" name="cash_amount" min="0" value="{{ discounted_total_value }}" id="id_cash_amount">
+          </div>
+          <div>
+            <label>カード</label>
+            <input type="number" name="card_amount" min="0" value="0" id="id_card_amount" readonly>
+          </div>
+        </div>
+        <div style="margin-top:12px;">
+          <div class="muted" style="margin-top:8px;">カード手数料は、カード利用時に値引き後金額を基準として {{ customer_card_fee_rate_percent }}% を計算します。</div>
+        </div>
+        <div class="summary-row" style="margin-top:14px;">
+          <span>入金合計</span><strong id="payment-total">¥{{ discounted_total_value }}</strong>
+        </div>
+        <div class="summary-row" id="payment-diff-row">
+          <span>差額</span><strong id="payment-diff">¥0</strong>
+        </div>
+      </div>
+    </div>
+    <div class="checkout-footer">
+      <button type="button" class="secondary" onclick="openReceiptPreview()">領収書・明細</button>
+      <button type="button" onclick="openCheckoutConfirm()">会計確定</button>
+    </div>
+  </form>
+</div>
+
+<dialog id="checkout-confirm-modal" class="confirm-modal">
+  <div class="confirm-modal-body">
+    <h3>会計確定</h3>
+    <div class="muted">この会計を確定します。よろしいですか？</div>
+    <div class="confirm-modal-actions">
+      <form method="dialog"><button type="submit" class="secondary">戻る</button></form>
+      <button type="button" onclick="submitCheckoutForm()">確定する</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="receipt-preview-modal" class="receipt-preview-modal">
+  <div class="receipt-preview-header">
+    <div class="muted">プリンタ連携未対応のため、印刷イメージのみ表示しています。</div>
+    <form method="dialog"><button type="submit" class="secondary">閉じる</button></form>
+  </div>
+  <div class="receipt-preview-controls">
+    <div>
+      <label>宛名</label>
+      <input type="text" id="receipt-addressee-input" value="{{ receipt_preview.addressee }}" placeholder="＿＿＿＿＿＿＿＿＿＿様" oninput="syncReceiptPreview()">
+    </div>
+    <div>
+      <label>但し書き</label>
+      <input type="text" id="receipt-proviso-input" value="{{ receipt_preview.proviso }}" oninput="syncReceiptPreview()">
+    </div>
+  </div>
+  <div class="receipt-preview-sheet">
+    <div class="receipt-line strong">{{ receipt_preview.store_name }}</div>
+    <div class="receipt-divider"></div>
+    <div class="receipt-line">[日時] {{ receipt_preview.printed_at|date:"Y/m/d H:i" }}</div>
+    <div class="receipt-line">[卓番] {{ slip.table.table_code }}　[人数] {{ slip.guest_count }}名</div>
+    <div class="receipt-line">[伝票] {{ slip.slip_no }}</div>
+    <div class="receipt-divider"></div>
+    <div class="receipt-line">宛名：<span id="receipt-addressee-preview">＿＿＿＿＿＿＿＿＿＿様</span></div>
+    <div class="receipt-line">但書：<span id="receipt-proviso-preview">{{ receipt_preview.proviso }}</span></div>
+    <div class="receipt-divider"></div>
+    <div class="receipt-line strong">■ 合計金額</div>
+    <div class="receipt-total">￥ <span id="receipt-total-preview">{{ receipt_preview.total_amount }}</span> -</div>
+    <div class="receipt-divider"></div>
+    <div class="receipt-line">[内訳] 小計 ￥ <span id="receipt-subtotal-preview">{{ receipt_preview.subtotal_amount }}</span> / TAX(20%) ￥ <span id="receipt-tax-preview">{{ receipt_preview.tax_amount }}</span></div>
+    <div class="receipt-divider"></div>
+    <div class="receipt-line">本日もご来店いただき、</div>
+    <div class="receipt-line">誠にありがとうございました。</div>
+  </div>
+</dialog>
+
+<style>
+  .receipt-preview-modal {
+    width: min(560px, calc(100vw - 32px));
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    background: rgba(26, 31, 43, 0.98);
+    color: var(--text);
+    padding: 18px;
+  }
+  .receipt-preview-modal::backdrop {
+    background: rgba(0, 0, 0, 0.58);
+  }
+  .receipt-preview-header {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    align-items: flex-start;
+    margin-bottom: 16px;
+  }
+  .receipt-preview-controls {
+    display: grid;
+    gap: 12px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-bottom: 16px;
+  }
+  .receipt-preview-sheet {
+    margin: 0 auto;
+    max-width: 360px;
+    padding: 18px 16px;
+    border-radius: 16px;
+    background: #fffdf8;
+    color: #17130a;
+    box-shadow: inset 0 0 0 1px rgba(0,0,0,0.08);
+    font-family: "Hiragino Sans", "Yu Gothic", sans-serif;
+  }
+  .receipt-line {
+    font-size: 14px;
+    line-height: 1.7;
+  }
+  .receipt-line.strong {
+    font-weight: 700;
+  }
+  .receipt-divider {
+    border-top: 1px dashed rgba(23, 19, 10, 0.45);
+    margin: 10px 0;
+  }
+  .receipt-total {
+    font-size: 26px;
+    font-weight: 800;
+    line-height: 1.4;
+  }
+  .confirm-modal {
+    width: min(420px, calc(100vw - 32px));
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    background: rgba(26, 31, 43, 0.98);
+    color: var(--text);
+    padding: 20px;
+  }
+  .confirm-modal::backdrop {
+    background: rgba(0, 0, 0, 0.58);
+  }
+  .confirm-modal-body {
+    display: grid;
+    gap: 14px;
+  }
+  .confirm-modal-body h3 {
+    margin: 0;
+  }
+  .confirm-modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 6px;
+  }
+  .cast-mark.honshi {
+    color: #ff8d8d;
+    font-weight: 700;
+  }
+  .cast-mark.jonai {
+    color: #7fb5ff;
+    font-weight: 700;
+  }
+  .choice-grid {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .choice-pill {
+    min-width: 86px;
+    padding: 12px 16px;
+    border-radius: 12px;
+    background: #111723;
+    color: var(--text);
+    border: 1px solid var(--line);
+    font-weight: 700;
+  }
+  .choice-pill.active {
+    background: rgba(59, 162, 114, 0.24);
+    color: #a8f2ca;
+    border-color: rgba(59, 162, 114, 0.72);
+    box-shadow: 0 0 0 1px rgba(59, 162, 114, 0.28) inset;
+  }
+  .discount-grid {
+    display: grid;
+    gap: 10px;
+  }
+  .discount-row {
+    display: grid;
+    grid-template-columns: minmax(140px, 180px) minmax(0, 1fr) 150px;
+    gap: 10px;
+    align-items: center;
+  }
+  .discount-cell.reason {
+    display: flex;
+  }
+  .discount-cell.reason .choice-pill {
+    width: 100%;
+  }
+  .discount-cell.detail input:disabled,
+  .discount-cell.amount input:disabled {
+    opacity: 0.4;
+  }
+  .checkout-layout {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+  .checkout-summary,
+  .checkout-actions {
+    display: grid;
+    gap: 12px;
+  }
+  .checkout-actions .choice-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+  .payment-mode-grid {
+    margin-bottom: 4px;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+  .checkout-actions .choice-pill {
+    width: 100%;
+    text-align: center;
+    white-space: normal;
+    line-height: 1.4;
+  }
+  .summary-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid rgba(255,255,255,0.08);
+  }
+  .summary-row.total {
+    font-size: 18px;
+    font-weight: 700;
+  }
+  .summary-row.error strong {
+    color: #ff8d8d;
+  }
+  .checkout-footer {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    align-items: center;
+    margin-top: 12px;
+  }
+</style>
+<script>
+  function openCheckoutConfirm() {
+    const dialog = document.getElementById("checkout-confirm-modal");
+    if (dialog && typeof dialog.showModal === "function") {
+      dialog.showModal();
+    }
+  }
+
+  function submitCheckoutForm() {
+    const form = document.getElementById("checkout-form");
+    const dialog = document.getElementById("checkout-confirm-modal");
+    if (dialog && dialog.open) {
+      dialog.close();
+    }
+    if (form) {
+      form.submit();
+    }
+  }
+
+  function openReceiptPreview() {
+    const dialog = document.getElementById("receipt-preview-modal");
+    if (dialog && typeof dialog.showModal === "function") {
+      syncReceiptPreviewTotals();
+      dialog.showModal();
+    }
+  }
+
+  function syncReceiptPreview() {
+    const addresseeInput = document.getElementById("receipt-addressee-input");
+    const provisoInput = document.getElementById("receipt-proviso-input");
+    const addresseePreview = document.getElementById("receipt-addressee-preview");
+    const provisoPreview = document.getElementById("receipt-proviso-preview");
+    if (addresseePreview) {
+      addresseePreview.textContent = (addresseeInput && addresseeInput.value.trim()) ? addresseeInput.value.trim() + "様" : "＿＿＿＿＿＿＿＿＿＿様";
+    }
+    if (provisoPreview) {
+      provisoPreview.textContent = (provisoInput && provisoInput.value.trim()) ? provisoInput.value.trim() : "飲食代として";
+    }
+  }
+
+  function syncReceiptPreviewTotals() {
+    const checkoutTotalText = document.getElementById("checkout-total")?.textContent || "";
+    const totalAmount = Number(checkoutTotalText.replace(/[^\d]/g, "") || 0);
+    const subtotal = Math.round(totalAmount / 1.2);
+    const taxAmount = Math.max(totalAmount - subtotal, 0);
+    const totalPreview = document.getElementById("receipt-total-preview");
+    const subtotalPreview = document.getElementById("receipt-subtotal-preview");
+    const taxPreview = document.getElementById("receipt-tax-preview");
+    if (totalPreview) {
+      totalPreview.textContent = totalAmount.toLocaleString("ja-JP");
+    }
+    if (subtotalPreview) {
+      subtotalPreview.textContent = subtotal.toLocaleString("ja-JP");
+    }
+    if (taxPreview) {
+      taxPreview.textContent = taxAmount.toLocaleString("ja-JP");
+    }
+  }
+
+  let paymentMode = "cash";
+  const roundingCandidateUnits = [10, 100, 1000, 5000, 10000];
+  const roundingMaxRate = {{ rounding_max_rate_percent|default:10 }} / 100;
+
+  function currentDiscountTotal() {
+    return ["rounding", "service", "coupon", "other"].reduce((total, key) => {
+      const input = document.getElementById("discount-amount-" + key);
+      return total + Number(input && !input.disabled ? input.value || 0 : 0);
+    }, 0);
+  }
+
+  function formatYen(value) {
+    return "¥" + Number(value || 0).toLocaleString("ja-JP");
+  }
+
+  function calculateSuggestedRoundingAmount(baseAmount) {
+    const amount = Math.max(Number(baseAmount || 0), 0);
+    if (!amount) {
+      return 0;
+    }
+    const maxDiscount = amount * roundingMaxRate;
+    let best = 0;
+    roundingCandidateUnits.forEach((unit) => {
+      const rounded = Math.floor(amount / unit) * unit;
+      const discount = amount - rounded;
+      if (discount > 0 && discount <= maxDiscount && discount > best) {
+        best = discount;
+      }
+    });
+    return best;
+  }
+
+  function nonRoundingDiscountTotal() {
+    return ["service", "coupon", "other"].reduce((total, key) => {
+      const input = document.getElementById("discount-amount-" + key);
+      return total + Number(input && !input.disabled ? input.value || 0 : 0);
+    }, 0);
+  }
+
+  function recalcCheckoutSummary() {
+    const regularTotal = Number({{ slip.regular_total_amount|default:0 }});
+    const discountTotal = currentDiscountTotal();
+    const discountedTotal = Math.max(regularTotal - discountTotal, 0);
+    const feeRate = {{ customer_card_fee_rate_percent|default:10 }} / 100;
+    const cashInput = document.getElementById("id_cash_amount");
+    const cardInput = document.getElementById("id_card_amount");
+    const feeCheckbox = document.getElementById("id_apply_customer_card_fee");
+    if (!cashInput || !cardInput || !feeCheckbox) {
+      return;
+    }
+    const feeAmount = feeCheckbox.checked ? Math.round(discountedTotal * feeRate) : 0;
+    const checkoutTotal = discountedTotal + feeAmount;
+    let cashAmount = Number(cashInput.value || 0);
+    let cardAmount = 0;
+
+    if (paymentMode === "cash") {
+      cashAmount = checkoutTotal;
+      cashInput.value = checkoutTotal;
+      cardAmount = 0;
+    } else {
+      cardAmount = Math.max(checkoutTotal - cashAmount, 0);
+      if (cashAmount > checkoutTotal) {
+        cashAmount = checkoutTotal;
+        cashInput.value = checkoutTotal;
+        cardAmount = 0;
+      }
+    }
+
+    cardInput.value = cardAmount;
+    const paymentTotal = cashAmount + cardAmount;
+    const diff = paymentTotal - checkoutTotal;
+
+    const discountStrong = document.querySelector(".summary-row.discount-value strong");
+    if (discountStrong) {
+      discountStrong.textContent = "-" + formatYen(discountTotal);
+    }
+    document.getElementById("discounted-total").textContent = formatYen(discountedTotal);
+    document.getElementById("card-fee-amount").textContent = formatYen(feeAmount);
+    document.getElementById("checkout-total").textContent = formatYen(checkoutTotal);
+    document.getElementById("payment-total").textContent = formatYen(paymentTotal);
+    document.getElementById("payment-diff").textContent = formatYen(diff);
+    document.getElementById("payment-diff-row").classList.toggle("error", diff !== 0);
+    syncReceiptPreviewTotals();
+  }
+
+  function selectPaymentMode(button) {
+    const checkbox = document.getElementById("id_apply_customer_card_fee");
+    const cashInput = document.getElementById("id_cash_amount");
+    if (!checkbox) {
+      return;
+    }
+    paymentMode = button.dataset.paymentMode;
+    document.querySelectorAll("[data-payment-mode]").forEach((item) => item.classList.remove("active"));
+    button.classList.add("active");
+    checkbox.checked = paymentMode === "customer";
+    const regularTotal = Number({{ slip.regular_total_amount|default:0 }});
+    const discountTotal = currentDiscountTotal();
+    const discountedTotal = Math.max(regularTotal - discountTotal, 0);
+    const feeRate = {{ customer_card_fee_rate_percent|default:10 }} / 100;
+    const feeAmount = checkbox.checked ? Math.round(discountedTotal * feeRate) : 0;
+    const checkoutTotal = discountedTotal + feeAmount;
+    cashInput.value = paymentMode === "cash" ? checkoutTotal : 0;
+    recalcCheckoutSummary();
+  }
+
+  function toggleDiscountReason(button) {
+    const value = button.dataset.discountReason;
+    const isActive = button.classList.contains("active");
+    const amountInput = document.getElementById("discount-amount-" + value);
+    const reasonTextInput = document.getElementById("discount-reason-text-input");
+    if (amountInput) {
+      amountInput.disabled = isActive;
+      if (isActive) {
+        amountInput.value = "";
+      } else {
+        if (value === "rounding" && !Number(amountInput.value || 0)) {
+          const regularTotal = Number({{ slip.regular_total_amount|default:0 }});
+          const suggested = calculateSuggestedRoundingAmount(regularTotal - nonRoundingDiscountTotal());
+          amountInput.value = suggested;
+        }
+        amountInput.focus();
+      }
+    }
+    button.classList.toggle("active", !isActive);
+    if (value === "other" && reasonTextInput) {
+      reasonTextInput.disabled = isActive;
+      if (isActive) {
+        reasonTextInput.value = "";
+      } else {
+        reasonTextInput.focus();
+      }
+    }
+    syncDiscountInputs();
+  }
+
+  function syncDiscountInputs() {
+    document.getElementById("checkout-rounding-amount").value = document.getElementById("discount-amount-rounding")?.value || 0;
+    document.getElementById("checkout-service-amount").value = document.getElementById("discount-amount-service")?.value || 0;
+    document.getElementById("checkout-coupon-amount").value = document.getElementById("discount-amount-coupon")?.value || 0;
+    document.getElementById("checkout-other-amount").value = document.getElementById("discount-amount-other")?.value || 0;
+    const otherReasonInput = document.getElementById("discount-reason-text-input");
+    document.getElementById("checkout-other-reason-text").value = otherReasonInput ? otherReasonInput.value || "" : "";
+    recalcCheckoutSummary();
+  }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    const cashInput = document.getElementById("id_cash_amount");
+    if (cashInput) {
+      cashInput.addEventListener("input", recalcCheckoutSummary);
+    }
+    syncReceiptPreview();
+    selectPaymentMode(document.querySelector('[data-payment-mode="cash"]'));
+    syncDiscountInputs();
+  });
+</script>
+{% endblock %}

@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}給与締め {{ batch.id }}{% endblock %}
+{% block content %}
+<div class="panel" style="margin-bottom:18px;">
+  <h2>給与締め {{ batch.id }}</h2>
+  <div class="muted">{{ batch.period_start }} - {{ batch.period_end }} / {{ batch.get_status_display }}</div>
+  {% if batch.status == "draft" %}
+    <form method="post" action="{% url 'payroll:confirm_batch' batch.id %}" style="margin-top:12px;">
+      {% csrf_token %}
+      <label>{{ confirm_form.confirm }} 確定する</label>
+      <div style="margin-top:10px;"><button type="submit">締め確定</button></div>
+    </form>
+  {% endif %}
+</div>
+
+<div class="panel">
+  <table class="table">
+    <thead>
+      <tr>
+        <th>従業員</th>
+        <th>勤務分</th>
+        <th>バック</th>
+        <th>日払い</th>
+        <th>天引き</th>
+        <th>最終支給</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for result in batch.results.all %}
+        <tr>
+          <td>{{ result.employee.display_name }}</td>
+          <td>¥{{ result.hourly_pay_amount }}</td>
+          <td>¥{{ result.back_amount }}</td>
+          <td>¥{{ result.daily_payout_total }}</td>
+          <td>¥{{ result.deduction_total }}</td>
+          <td>¥{{ result.final_payment_amount }}</td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="6">結果がありません。</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

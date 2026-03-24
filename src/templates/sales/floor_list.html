@@ -1,0 +1,841 @@
+{% extends "base.html" %}
+{% block title %}フロア管理{% endblock %}
+{% block content %}
+<div class="floor-summary-grid">
+  <div class="panel floor-runtime-panel">
+    <div class="floor-runtime-topline">
+      <span class="muted">営業日 / 時刻</span>
+      {% if demo_time_allowed and request.user.is_authenticated %}
+        <span class="floor-demo-chip {% if not demo_time_active %}inactive{% endif %}">{% if demo_time_active %}DEMO{% else %}実時刻{% endif %}</span>
+        <form method="post" action="{% url 'demo_time_advance' 15 %}" class="floor-demo-form">
+          {% csrf_token %}
+          <input type="hidden" name="next" value="{{ request.get_full_path }}">
+          <button type="submit" class="secondary small-button">+15分</button>
+        </form>
+        <form method="post" action="{% url 'demo_time_advance' 60 %}" class="floor-demo-form">
+          {% csrf_token %}
+          <input type="hidden" name="next" value="{{ request.get_full_path }}">
+          <button type="submit" class="secondary small-button">+1時間</button>
+        </form>
+        <form method="post" action="{% url 'demo_time_jump_next_day' %}" class="floor-demo-form">
+          {% csrf_token %}
+          <input type="hidden" name="next" value="{{ request.get_full_path }}">
+          <button type="submit" class="secondary small-button">翌日19:00</button>
+        </form>
+      {% endif %}
+    </div>
+    <div class="floor-runtime-value">
+      <span>{{ business_date }}&nbsp;&nbsp;{{ demo_current_time|date:"H:i" }}</span>
+    </div>
+  </div>
+  <div class="panel floor-summary-panel compact"><div class="muted">売上</div><div class="kpi">¥{{ summary.sales_amount }}</div></div>
+  <div class="panel floor-summary-panel compact"><div class="muted">お客様</div><div class="kpi">{{ summary.guest_count }}名</div></div>
+  <div class="panel floor-summary-panel wide">
+    <div class="muted">キャスト</div>
+    <div class="floor-cast-summary-line">
+      <div class="kpi">接客 {{ summary.seated_cast_count }} / 待機 {{ summary.waiting_cast_count }}</div>
+      {% if summary.waiting_cast_names %}
+        <div class="floor-waiting-names-inline">
+          {% for cast_name in summary.waiting_cast_names %}
+            <span>{{ cast_name }}</span>
+          {% endfor %}
+          {% if summary.waiting_cast_extra_count %}<span>他{{ summary.waiting_cast_extra_count }}名</span>{% endif %}
+        </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+<div class="panel" style="margin-bottom: 18px;">
+  <div class="actions floor-filter-bar">
+    <a class="filter-chip {% if filter_key == 'all' %}active{% endif %}" href="{% url 'sales:floor_list' %}?filter=all">すべて {{ filter_counts.all }}</a>
+    <a class="filter-chip {% if filter_key == 'in_use' %}active{% endif %}" href="{% url 'sales:floor_list' %}?filter=in_use">利用中 {{ filter_counts.in_use }}</a>
+    <a class="filter-chip {% if filter_key == 'empty' %}active{% endif %}" href="{% url 'sales:floor_list' %}?filter=empty">空席 {{ filter_counts.empty }}</a>
+    <a class="filter-chip {% if filter_key == 'warning' %}active{% endif %}" href="{% url 'sales:floor_list' %}?filter=warning">終了間近 {{ filter_counts.warning }}</a>
+    <a class="filter-chip {% if filter_key == 'overdue' %}active{% endif %}" href="{% url 'sales:floor_list' %}?filter=overdue">時間超過 {{ filter_counts.overdue }}</a>
+    <a class="filter-chip {% if filter_key == 'checkout' %}active{% endif %}" href="{% url 'sales:floor_list' %}?filter=checkout">会計待ち {{ filter_counts.checkout }}</a>
+    {% if ai_assistant_available %}
+      <button type="button" class="ai-launcher" style="margin-left:auto;" onclick="toggleAIAssistant(true)">AI操作</button>
+    {% endif %}
+  </div>
+</div>
+
+<div class="grid cols-3">
+  {% for card in cards %}
+    <div class="panel" style="{% if card.status == 'empty' %}background:linear-gradient(180deg,#133a92,#0e2b68);{% elif card.status == 'warning' or card.status == 'overdue' %}border-color:#d74b4b; box-shadow:0 0 0 2px rgba(215,75,75,0.28) inset;{% endif %}">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+        <h3 style="margin:0;">{{ card.table.table_code }}</h3>
+        {% if card.slip %}
+          <span class="status-chip {% if card.is_alert %}status-alert{% else %}status-open{% endif %}">
+            {% if card.status == 'overdue' %}時間超過{% elif card.is_alert %}終了間近{% else %}利用中{% endif %}
+          </span>
+        {% else %}
+          <span class="status-chip status-open" style="background:rgba(255,255,255,0.12);color:#dce7ff;">空席</span>
+        {% endif %}
+      </div>
+      {% if card.slip %}
+        <div class="muted" style="margin:10px 0 8px;">
+          {{ card.time_badge.label }}
+          / {{ card.slip.guest_count }}名
+        </div>
+        <div style="font-size:14px; margin-bottom:8px;">{{ card.slip.started_at|date:"H:i" }} - {{ card.slip.planned_end_at|date:"H:i" }}</div>
+        <div class="muted" style="margin-bottom:8px;">
+          接客:
+          {% if card.cast_badges %}
+            <span class="floor-cast-list">
+              {% for cast in card.cast_badges %}
+                <span class="floor-cast-name">
+                  {{ cast.name }}
+                  {% if cast.has_honshi %}<span class="floor-cast-mark honshi">（本）</span>{% endif %}
+                  {% if cast.has_jonai %}<span class="floor-cast-mark jonai">（場）</span>{% endif %}
+                </span>
+              {% endfor %}
+              {% if card.extra_cast_count %}<span class="floor-cast-name">他{{ card.extra_cast_count }}名</span>{% endif %}
+            </span>
+          {% else %}
+            未登録
+          {% endif %}
+        </div>
+        <div class="kpi" style="font-size:32px; margin-bottom:12px;">¥{{ card.slip.final_total_amount }}</div>
+        <div class="actions" style="margin-bottom:8px;">
+          <button type="button" class="secondary" onclick="openModal('print-modal-{{ card.slip.id }}')">印刷</button>
+        </div>
+        <div class="actions" style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;">
+          <button type="button" class="secondary" onclick="openModal('order-modal-{{ card.slip.id }}')">注文</button>
+          <button type="button" class="secondary" onclick="openModal('cast-modal-{{ card.slip.id }}')">キャスト</button>
+          <button type="button" class="secondary" onclick="openModal('extend-modal-{{ card.slip.id }}')">延長</button>
+          <a class="button secondary" href="{% url 'sales:slip_detail' card.slip.id %}#checkout">詳細</a>
+        </div>
+        <dialog id="print-modal-{{ card.slip.id }}" class="floor-modal print-preview-modal">
+          <div class="print-preview-header">
+            <div class="muted">プリンタ連携未対応のため、印刷イメージのみ表示しています。</div>
+            <form method="dialog"><button type="submit" class="secondary">閉じる</button></form>
+          </div>
+          <div class="receipt-preview">
+            <div class="receipt-line strong">{{ card.print_preview.store_name }}</div>
+            <div class="receipt-divider"></div>
+            <div class="receipt-line">[卓番] {{ card.table.table_code }}　[人数] {{ card.slip.guest_count }}名</div>
+            <div class="receipt-line">[時刻] {{ card.print_preview.printed_at|date:"H:i" }} ({{ card.print_preview.time_notice }})</div>
+            <div class="receipt-divider"></div>
+            <div class="receipt-line strong">■ 只今のお会計総額</div>
+            <div class="receipt-total">￥ {{ card.print_preview.current_total_amount }} - <span class="receipt-sub">(税サ込)</span></div>
+            <div class="receipt-divider"></div>
+            <div class="receipt-line strong">【 ご延長の目安 】</div>
+            {% for option in card.print_preview.extension_options %}
+              <div class="receipt-line">◇ {{ option.minutes }}分ご延長の場合： ￥ {{ option.amount }} - <span class="receipt-sub">(税サ込)</span></div>
+            {% endfor %}
+            <div class="receipt-divider"></div>
+          </div>
+        </dialog>
+        <dialog id="order-modal-{{ card.slip.id }}" class="floor-modal">
+          <form method="dialog" class="modal-close-row">
+            <button class="secondary" type="submit">閉じる</button>
+          </form>
+          <h3>注文追加 {{ card.table.table_code }}</h3>
+          <form method="post" action="{% url 'sales:add_product_item' card.slip.id %}" class="order-quick-form">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{% url 'sales:floor_list' %}?filter={{ filter_key }}">
+            <input type="hidden" name="product" value="{{ first_product_value }}">
+            <input type="hidden" name="quantity" value="1">
+            <input type="hidden" name="employee" value="">
+            <div class="modal-section">
+              <label>商品</label>
+              <div class="product-group-stack">
+                {% for group in product_groups %}
+                  <div class="product-group">
+                    <div class="product-group-label">{{ group.label }}</div>
+                    <div class="choice-grid">
+                      {% for item in group.items %}
+                        <button
+                          type="button"
+                          class="choice-pill {% if forloop.parentloop.first and forloop.first %}active{% endif %}"
+                          data-choice-group="product-{{ card.slip.id }}"
+                          data-hidden-name="product"
+                          data-choice-value="{{ item.value }}"
+                          onclick="selectChoice(this)"
+                        >{{ item.label }}</button>
+                      {% endfor %}
+                    </div>
+                  </div>
+                {% endfor %}
+              </div>
+            </div>
+            <div class="modal-section">
+              <label>数量</label>
+              <div class="choice-grid qty-grid">
+                {% for qty in "123456" %}
+                  <button
+                    type="button"
+                    class="choice-pill {% if forloop.first %}active{% endif %}"
+                    data-choice-group="quantity-{{ card.slip.id }}"
+                    data-hidden-name="quantity"
+                    data-choice-value="{{ qty }}"
+                    onclick="selectChoice(this)"
+                  >{{ qty }}</button>
+                {% endfor %}
+              </div>
+            </div>
+            <div class="modal-section">
+              <label>対象キャスト</label>
+              <div class="choice-grid">
+                <button
+                  type="button"
+                  class="choice-pill active"
+                  data-choice-group="employee-{{ card.slip.id }}"
+                  data-hidden-name="employee"
+                  data-choice-value=""
+                  onclick="selectChoice(this)"
+                >卓全体</button>
+                {% for target_cast in card.order_target_casts %}
+                    <button
+                      type="button"
+                      class="choice-pill"
+                      data-choice-group="employee-{{ card.slip.id }}"
+                      data-hidden-name="employee"
+                      data-choice-value="{{ target_cast.employee_id }}"
+                      onclick="selectChoice(this)"
+                    >
+                      {{ target_cast.display_name }}
+                      {% if target_cast.has_honshi %}<span class="floor-cast-mark honshi">（本）</span>{% endif %}
+                      {% if target_cast.has_jonai %}<span class="floor-cast-mark jonai">（場）</span>{% endif %}
+                    </button>
+                {% endfor %}
+              </div>
+            </div>
+            <div style="margin-top:12px;" class="actions">
+              <button type="submit">追加する</button>
+            </div>
+          </form>
+        </dialog>
+        <dialog id="cast-modal-{{ card.slip.id }}" class="floor-modal">
+          <form method="dialog" class="modal-close-row">
+            <button class="secondary" type="submit">閉じる</button>
+          </form>
+          <h3>キャスト追加 {{ card.table.table_code }}</h3>
+          <form method="post" action="{% url 'sales:apply_cast_actions' card.slip.id %}">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{% url 'sales:floor_list' %}?filter={{ filter_key }}">
+            <div class="cast-modal-stack">
+              <div class="modal-section">
+                <label>接客中キャスト</label>
+                <div class="cast-row-list">
+                  {% for row in card.active_assignment_rows %}
+                    <div class="cast-row">
+                      <div>
+                        <div class="cast-name">{{ row.employee.display_name }}</div>
+                        <div class="cast-tag-row">
+                          {% if row.has_honshi %}<span class="mini-tag honshi">本指名</span>{% endif %}
+                          {% if row.has_jonai %}<span class="mini-tag jonai">場内指名</span>{% endif %}
+                          {% if not row.has_honshi and not row.has_jonai %}<span class="mini-tag">指名未設定</span>{% endif %}
+                        </div>
+                      </div>
+                      <div class="actions cast-actions">
+                        {% if not row.has_honshi %}
+                          <label class="choice-pill choice-toggle">
+                            <input type="checkbox" name="honshi_employee_ids" value="{{ row.employee.id }}">
+                            <span>本指名</span>
+                          </label>
+                        {% endif %}
+                        {% if not row.has_jonai %}
+                          <label class="choice-pill choice-toggle">
+                            <input type="checkbox" name="jonai_employee_ids" value="{{ row.employee.id }}">
+                            <span>場内指名</span>
+                          </label>
+                        {% endif %}
+                        <label class="choice-pill choice-toggle">
+                          <input type="checkbox" name="out_assignment_ids" value="{{ row.assignment.id }}">
+                          <span>OUT</span>
+                        </label>
+                      </div>
+                    </div>
+                  {% empty %}
+                    <div class="muted">接客中キャストはいません。</div>
+                  {% endfor %}
+                </div>
+              </div>
+              <div class="modal-section">
+                <label>待機キャストからIN</label>
+                <div class="choice-grid">
+                  {% for cast in card.available_casts %}
+                    <label class="choice-pill choice-toggle cast-entry-button">
+                      <input type="checkbox" name="in_employee_ids" value="{{ cast.id }}">
+                      <span>{{ cast.display_with_waiting }}</span>
+                    </label>
+                  {% empty %}
+                    <div class="muted">INできる待機キャストはいません。</div>
+                  {% endfor %}
+                </div>
+              </div>
+              <div class="cast-footer">
+                <button type="submit">確定</button>
+              </div>
+            </div>
+          </form>
+        </dialog>
+        <dialog id="extend-modal-{{ card.slip.id }}" class="floor-modal">
+          <form method="dialog" class="modal-close-row">
+            <button class="secondary" type="submit">閉じる</button>
+          </form>
+          <h3>延長 {{ card.table.table_code }}</h3>
+          <form method="post" action="{% url 'sales:extend_slip' card.slip.id %}">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{% url 'sales:floor_list' %}?filter={{ filter_key }}">
+            <input type="hidden" name="extension_minutes" value="30">
+            <div class="modal-section">
+              <label>料金基準</label>
+              <div class="muted">
+                {{ card.extend_pricing.base_at|date:"H:i" }} 時点の {{ card.extend_pricing.rate_plan_name }}
+              </div>
+            </div>
+            <div class="modal-section">
+              <label>延長時間</label>
+              <div class="choice-grid">
+                {% for option in card.extend_pricing.options %}
+                  <button
+                    type="button"
+                    class="choice-pill {% if forloop.first %}active{% endif %}"
+                    data-choice-group="extend-{{ card.slip.id }}"
+                    data-hidden-name="extension_minutes"
+                    data-choice-value="{{ option.minutes }}"
+                    onclick="selectChoice(this)"
+                  >{{ option.minutes }}分<br>¥{{ option.amount }}</button>
+                {% endfor %}
+              </div>
+            </div>
+            <div style="margin-top:12px;" class="actions">
+              <button type="submit">延長追加</button>
+            </div>
+          </form>
+        </dialog>
+      {% else %}
+        <div style="display:grid; place-items:center; min-height:160px; text-align:center;">
+          <div>
+            <div style="font-size:64px; line-height:1; margin-bottom:8px;">+</div>
+            <div style="margin-bottom:12px;">タップして新規受付</div>
+            <button type="button" onclick="openModal('reception-modal-{{ card.table.id }}')">新規受付</button>
+          </div>
+        </div>
+        <dialog id="reception-modal-{{ card.table.id }}" class="floor-modal">
+          <form method="dialog" class="modal-close-row">
+            <button class="secondary" type="submit">閉じる</button>
+          </form>
+          <h3>新規受付 {{ card.table.table_code }}</h3>
+          <form method="post" action="{% url 'sales:slip_create' %}" class="reception-form">
+            {% csrf_token %}
+            <input type="hidden" name="table" value="{{ card.table.id }}">
+            <input type="hidden" name="guest_count" value="1">
+            <input type="hidden" name="initial_set_count" value="1">
+            <input type="hidden" name="started_at" value="{{ current_started_at }}">
+            <div class="cast-modal-stack reception-stack">
+              <div class="modal-section">
+                <label>卓</label>
+                <div class="muted">{{ card.table.table_code }}</div>
+              </div>
+              <div class="modal-section">
+                <label>人数</label>
+                <div class="choice-grid">
+                  {% for guest_count in "123456" %}
+                    <button
+                      type="button"
+                      class="choice-pill {% if forloop.first %}active{% endif %}"
+                      data-choice-group="guest-count-{{ card.table.id }}"
+                      data-hidden-name="guest_count"
+                      data-choice-value="{{ guest_count }}"
+                      onclick="selectChoice(this)"
+                    >{{ guest_count }}名</button>
+                  {% endfor %}
+                </div>
+              </div>
+              <div class="modal-section">
+                <label>予定時間と想定料金</label>
+                <div class="choice-grid">
+                  {% for option in card.reception_pricing.options %}
+                    <button
+                      type="button"
+                      class="choice-pill {% if forloop.first %}active{% endif %}"
+                      data-choice-group="reception-set-{{ card.table.id }}"
+                      data-hidden-name="initial_set_count"
+                      data-choice-value="{{ option.set_count }}"
+                      onclick="selectChoice(this)"
+                    >{{ option.label }}<br>¥{{ option.amount }}</button>
+                  {% endfor %}
+                </div>
+                <div class="pricing-note-list">
+                  {% for option in card.reception_pricing.options %}
+                    <div class="muted">{{ option.label }}: {{ option.detail }}</div>
+                  {% endfor %}
+                </div>
+              </div>
+              <div class="modal-section">
+                <button
+                  type="button"
+                  class="secondary collapse-toggle"
+                  aria-expanded="false"
+                  aria-controls="reception-cast-panel-{{ card.table.id }}"
+                  onclick="toggleReceptionCastPanel(this, 'reception-cast-panel-{{ card.table.id }}')"
+                >同伴 / 指名</button>
+                <div id="reception-cast-panel-{{ card.table.id }}" class="reception-cast-panel" hidden>
+                  <div class="cast-row-list">
+                    {% for cast in card.reception_cast_candidates %}
+                      <div class="cast-row">
+                        <div>
+                          <div class="cast-name">{{ cast.display_with_waiting }}</div>
+                        </div>
+                        <div class="actions cast-actions">
+                          <label class="choice-pill choice-toggle">
+                            <input type="checkbox" name="douhan_employee_ids" value="{{ cast.id }}">
+                            <span>同伴</span>
+                          </label>
+                          <label class="choice-pill choice-toggle">
+                            <input
+                              type="checkbox"
+                              name="honshi_employee_ids"
+                              value="{{ cast.id }}"
+                              data-reception-group="nomination-{{ card.table.id }}-{{ cast.id }}"
+                              data-reception-kind="honshi"
+                              onchange="syncReceptionNomination(this)"
+                            >
+                            <span>本指名</span>
+                          </label>
+                          <label class="choice-pill choice-toggle">
+                            <input
+                              type="checkbox"
+                              name="jonai_employee_ids"
+                              value="{{ cast.id }}"
+                              data-reception-group="nomination-{{ card.table.id }}-{{ cast.id }}"
+                              data-reception-kind="jonai"
+                              onchange="syncReceptionNomination(this)"
+                            >
+                            <span>場内指名</span>
+                          </label>
+                        </div>
+                      </div>
+                    {% empty %}
+                      <div class="muted">受付に使えるキャストはいません。</div>
+                    {% endfor %}
+                  </div>
+                </div>
+              </div>
+              <div class="cast-footer sticky-footer">
+                <button type="submit">確定</button>
+              </div>
+            </div>
+          </form>
+        </dialog>
+      {% endif %}
+    </div>
+  {% endfor %}
+</div>
+<style>
+  .floor-summary-grid {
+    display: grid;
+    gap: 16px;
+    grid-template-columns: minmax(380px, 2.4fr) minmax(120px, 0.8fr) minmax(120px, 0.8fr) minmax(320px, 1.9fr);
+    margin-bottom: 18px;
+  }
+  .floor-runtime-panel {
+    padding-top: 14px;
+    padding-bottom: 14px;
+  }
+  .floor-summary-panel .kpi {
+    font-size: 24px;
+  }
+  .floor-summary-panel.compact .kpi {
+    font-size: 20px;
+  }
+  .floor-cast-summary-line {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .floor-waiting-names-inline {
+    flex: 1;
+    min-width: 0;
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.6;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 2px 10px;
+    align-self: center;
+    padding-top: 4px;
+  }
+  .filter-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 12px 16px;
+    border-radius: 12px;
+    background: var(--panel-soft);
+    color: var(--text);
+    border: 1px solid var(--line);
+    font-weight: 700;
+  }
+  .filter-chip.active {
+    background: rgba(59, 162, 114, 0.24);
+    color: #a8f2ca;
+    border-color: rgba(59, 162, 114, 0.72);
+    box-shadow: 0 0 0 1px rgba(59, 162, 114, 0.28) inset;
+  }
+  .floor-runtime-topline {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+  .floor-runtime-value {
+    display: block;
+    margin-top: 8px;
+    font-size: 24px;
+    font-weight: 700;
+  }
+  .floor-demo-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 6px 10px;
+    border-radius: 999px;
+    background: rgba(59, 162, 114, 0.24);
+    color: #a8f2ca;
+    border: 1px solid rgba(59, 162, 114, 0.72);
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .floor-demo-chip.inactive {
+    background: rgba(255,255,255,0.04);
+    color: var(--muted);
+    border-color: var(--line);
+  }
+  .floor-demo-form {
+    margin: 0;
+  }
+  .small-button {
+    padding: 7px 10px;
+    min-height: 32px;
+    border-radius: 10px;
+    font-size: 12px;
+  }
+  @media (max-width: 1100px) {
+    .floor-summary-grid {
+      grid-template-columns: repeat(2, minmax(220px, 1fr));
+    }
+  }
+  @media (max-width: 720px) {
+    .floor-summary-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+  .floor-modal {
+    width: min(560px, calc(100vw - 24px));
+    max-height: min(88vh, 920px);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    background: rgba(26, 31, 43, 0.98);
+    color: var(--text);
+    padding: 18px;
+    overflow: auto;
+  }
+  .floor-modal::backdrop {
+    background: rgba(3, 7, 15, 0.72);
+    backdrop-filter: blur(3px);
+  }
+  .print-preview-modal {
+    width: min(480px, calc(100vw - 32px));
+  }
+  .print-preview-header {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    align-items: flex-start;
+    margin-bottom: 16px;
+  }
+  .receipt-preview {
+    margin: 0 auto;
+    max-width: 340px;
+    padding: 18px 16px;
+    border-radius: 16px;
+    background: #fffdf8;
+    color: #17130a;
+    box-shadow: inset 0 0 0 1px rgba(0,0,0,0.08);
+    font-family: "Hiragino Sans", "Yu Gothic", sans-serif;
+  }
+  .receipt-line {
+    font-size: 14px;
+    line-height: 1.7;
+  }
+  .receipt-line.strong {
+    font-weight: 700;
+  }
+  .receipt-divider {
+    border-top: 1px dashed rgba(23, 19, 10, 0.45);
+    margin: 10px 0;
+  }
+  .receipt-total {
+    font-size: 26px;
+    font-weight: 800;
+    line-height: 1.4;
+  }
+  .receipt-sub {
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .modal-close-row {
+    display: flex;
+    justify-content: flex-end;
+    margin-bottom: 8px;
+  }
+  .modal-section {
+    margin-bottom: 16px;
+  }
+  .cast-modal-stack {
+    display: grid;
+    gap: 14px;
+  }
+  .floor-cast-list {
+    display: inline;
+  }
+  .floor-cast-name:not(:last-child)::after {
+    content: " / ";
+    color: var(--muted);
+  }
+  .floor-cast-mark.honshi {
+    color: #ff8d8d;
+    font-weight: 700;
+  }
+  .floor-cast-mark.jonai {
+    color: #7fb5ff;
+    font-weight: 700;
+  }
+  .cast-row-list {
+    display: grid;
+    gap: 10px;
+  }
+  .cast-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    align-items: center;
+    padding: 12px;
+    border-radius: 14px;
+    border: 1px solid var(--line);
+    background: #111723;
+  }
+  .cast-name {
+    font-weight: 700;
+    margin-bottom: 6px;
+  }
+  .cast-tag-row {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .mini-tag {
+    display: inline-flex;
+    align-items: center;
+    min-height: 28px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .mini-tag.honshi {
+    background: rgba(215, 75, 75, 0.18);
+    color: #ff9f9f;
+    border-color: rgba(215, 75, 75, 0.6);
+  }
+  .mini-tag.jonai {
+    background: rgba(79, 132, 255, 0.18);
+    color: #9bc2ff;
+    border-color: rgba(79, 132, 255, 0.6);
+  }
+  .cast-actions {
+    justify-content: flex-end;
+  }
+  .cast-footer {
+    display: flex;
+    justify-content: flex-start;
+    margin-top: 4px;
+  }
+  .sticky-footer {
+    position: sticky;
+    bottom: 0;
+    padding-top: 10px;
+    background: linear-gradient(180deg, rgba(26,31,43,0), rgba(26,31,43,0.98) 28%);
+  }
+  .reception-form {
+    display: grid;
+  }
+  .reception-stack {
+    gap: 12px;
+  }
+  .collapse-toggle {
+    width: auto;
+  }
+  .reception-cast-panel {
+    margin-top: 12px;
+  }
+  .pricing-note-list {
+    display: grid;
+    gap: 4px;
+    margin-top: 10px;
+  }
+  .cast-actions form,
+  .choice-grid form {
+    margin: 0;
+  }
+  .cast-entry-button {
+    width: auto;
+  }
+  .choice-toggle {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    width: auto;
+    margin-bottom: 0;
+  }
+  .choice-toggle input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .choice-toggle:has(input:checked) {
+    background: rgba(59, 162, 114, 0.24);
+    color: #a8f2ca;
+    border-color: rgba(59, 162, 114, 0.72);
+    box-shadow: 0 0 0 1px rgba(59, 162, 114, 0.28) inset;
+  }
+  .product-group-stack {
+    display: grid;
+    gap: 12px;
+  }
+  .product-group {
+    display: grid;
+    gap: 8px;
+  }
+  .product-group-label {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--muted);
+    letter-spacing: 0.04em;
+  }
+  .choice-grid {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .choice-pill {
+    min-width: 86px;
+    padding: 12px 16px;
+    border-radius: 12px;
+    background: #111723;
+    color: var(--text);
+    border: 1px solid var(--line);
+    font-weight: 700;
+  }
+  .choice-pill.active {
+    background: rgba(59, 162, 114, 0.24);
+    color: #a8f2ca;
+    border-color: rgba(59, 162, 114, 0.72);
+    box-shadow: 0 0 0 1px rgba(59, 162, 114, 0.28) inset;
+  }
+  .qty-grid {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .qty-grid .choice-pill {
+    min-width: 0;
+    padding: 10px 0;
+  }
+  .floor-filter-bar {
+    align-items: center;
+  }
+</style>
+<script>
+  function openModal(id) {
+    const dialog = document.getElementById(id);
+    if (dialog && typeof dialog.showModal === "function") {
+      dialog.showModal();
+    }
+  }
+
+  function selectChoice(button) {
+    const form = button.closest("form");
+    const group = button.dataset.choiceGroup;
+    const hiddenName = button.dataset.hiddenName;
+    const value = button.dataset.choiceValue;
+    form.querySelectorAll('[data-choice-group="' + group + '"]').forEach((item) => {
+      item.classList.remove("active");
+    });
+    button.classList.add("active");
+    const hidden = form.querySelector('input[name="' + hiddenName + '"]');
+    if (hidden) {
+      hidden.value = value;
+    }
+  }
+
+  function syncReceptionNomination(input) {
+    if (!input.checked) {
+      return;
+    }
+    const group = input.dataset.receptionGroup;
+    if (!group) {
+      return;
+    }
+    document.querySelectorAll('input[data-reception-group="' + group + '"]').forEach((item) => {
+      if (item !== input) {
+        item.checked = false;
+      }
+    });
+  }
+
+  function toggleReceptionCastPanel(button, panelId) {
+    const panel = document.getElementById(panelId);
+    if (!panel) {
+      return;
+    }
+    const willOpen = panel.hidden;
+    panel.hidden = !willOpen;
+    button.setAttribute("aria-expanded", willOpen ? "true" : "false");
+  }
+
+  function hasOpenFloorModal() {
+    const hasDialogOpen = Array.from(document.querySelectorAll("dialog.floor-modal")).some((dialog) => dialog.open);
+    if (hasDialogOpen) {
+      return true;
+    }
+    if (typeof isAIAssistantOpen === "function" && isAIAssistantOpen()) {
+      return true;
+    }
+    return false;
+  }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    const refreshIntervalSeconds = {{ floor_refresh_interval_seconds|default:10 }};
+    if (refreshIntervalSeconds < 10) {
+      return;
+    }
+    const scheduleRefresh = () => {
+      window.setTimeout(() => {
+        if (hasOpenFloorModal()) {
+          scheduleRefresh();
+          return;
+        }
+        const url = new URL(window.location.href);
+        if (url.searchParams.get("floor_refresh") === "1") {
+          window.location.reload();
+          return;
+        }
+        url.searchParams.set("floor_refresh", "1");
+        window.location.href = url.toString();
+      }, refreshIntervalSeconds * 1000);
+    };
+    scheduleRefresh();
+  });
+
+</script>
+{% endblock %}

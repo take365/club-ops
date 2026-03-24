@@ -1,0 +1,15 @@
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: club-demo:latest
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      DEMO_RESET_DB_ON_START: "1"
+      DJANGO_ALLOWED_HOSTS: "127.0.0.1,localhost,testserver"
+      DJANGO_CSRF_TRUSTED_ORIGINS: "http://127.0.0.1:8000,http://localhost:8000"
+    restart: "no"

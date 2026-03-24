@@ -1,0 +1,865 @@
+{% extends "base.html" %}
+{% block title %}日次管理{% endblock %}
+{% block content %}
+<style>
+  .daily-summary {
+    display: grid;
+    grid-template-columns: minmax(280px, 1.5fr) repeat(4, minmax(140px, 1fr));
+    gap: 14px;
+    margin-bottom: 16px;
+  }
+  .daily-summary .panel { padding: 16px; }
+  .daily-headline {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .daily-subline {
+    margin-top: 10px;
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+    color: var(--muted);
+  }
+  .menu-panel { margin-bottom: 16px; }
+  .daily-menu {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .menu-trigger {
+    min-width: 120px;
+    padding: 10px 14px;
+    border-radius: 999px;
+  }
+  .timeline-panel { padding: 18px; }
+  .timeline-list {
+    display: grid;
+    gap: 12px;
+    margin-top: 14px;
+  }
+  .timeline-header {
+    display: grid;
+    grid-template-columns: 110px minmax(0, 1fr) 130px 130px 160px;
+    gap: 14px;
+    align-items: center;
+    padding: 0 14px;
+    margin-top: 14px;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .timeline-item {
+    display: grid;
+    grid-template-columns: 110px minmax(0, 1fr) 130px 130px 160px;
+    gap: 14px;
+    align-items: center;
+    padding: 10px 14px;
+    background: rgba(255,255,255,0.03);
+    border: 1px solid rgba(255,255,255,0.07);
+    border-radius: 16px;
+  }
+  .timeline-time { font-size: 13px; color: var(--muted); }
+  .timeline-main {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+  .timeline-title { font-weight: 700; white-space: nowrap; }
+  .timeline-detail {
+    color: var(--muted);
+    font-size: 13px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+  .timeline-amount, .timeline-cash-impact, .timeline-balance { text-align: right; }
+  .timeline-amount strong, .timeline-cash-impact strong, .timeline-balance strong { display: block; font-size: 18px; }
+  .timeline-amount.no-impact strong,
+  .timeline-cash-impact.no-impact strong {
+    color: var(--muted);
+  }
+  .topic-chip {
+    display: inline-flex;
+    align-items: center;
+    border-radius: 999px;
+    padding: 5px 10px;
+    font-size: 11px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .topic-sales { background: rgba(59,162,114,0.18); color: #8af0be; }
+  .topic-opening, .topic-closing { background: rgba(209,162,63,0.18); color: #f9d277; }
+  .topic-payout, .topic-advance, .topic-expense { background: rgba(215,75,75,0.18); color: #ffabab; }
+  .topic-deduction { background: rgba(107,128,168,0.25); color: #c0d4ff; }
+  .topic-collection { background: rgba(215,75,75,0.18); color: #ffabab; }
+  .empty-note {
+    border: 1px dashed rgba(255,255,255,0.14);
+    border-radius: 16px;
+    padding: 24px;
+    color: var(--muted);
+    text-align: center;
+  }
+  .daily-dialog {
+    width: min(680px, calc(100vw - 24px));
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    padding: 0;
+    background: rgba(26, 31, 43, 0.98);
+    color: var(--text);
+  }
+  .daily-dialog::backdrop { background: rgba(6, 8, 12, 0.72); }
+  .daily-dialog-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 18px 20px 12px;
+    border-bottom: 1px solid rgba(255,255,255,0.08);
+  }
+  .daily-dialog-body { padding: 18px 20px 22px; }
+  .daily-dialog-form { display: grid; gap: 16px; }
+  .daily-dialog-actions {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    align-items: center;
+  }
+  .daily-choice-grid {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .daily-choice-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 999px;
+    padding: 10px 14px;
+    background: rgba(255,255,255,0.04);
+    border: 1px solid var(--line);
+    color: var(--text);
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .daily-choice-pill.active {
+    background: rgba(59,162,114,0.18);
+    border-color: rgba(59,162,114,0.55);
+    color: #8af0be;
+  }
+  .daily-choice-pill input {
+    display: none;
+  }
+  .field-disabled {
+    opacity: 0.55;
+  }
+  @media (max-width: 1100px) {
+    .daily-summary { grid-template-columns: repeat(2, minmax(180px, 1fr)); }
+  }
+  @media (max-width: 900px) {
+    .timeline-header {
+      display: none;
+    }
+    .timeline-item { grid-template-columns: 1fr; }
+    .timeline-amount, .timeline-cash-impact, .timeline-balance { text-align: left; }
+    .timeline-main {
+      display: block;
+    }
+    .timeline-title,
+    .timeline-detail {
+      white-space: normal;
+    }
+  }
+</style>
+
+<div class="daily-summary">
+  <div class="panel">
+    <div class="daily-headline">
+      <div>
+        <div class="muted">営業日</div>
+        <div class="kpi">{{ business_date_label }}</div>
+      </div>
+      <div>
+        <div class="muted">現在時刻</div>
+        <div class="kpi">{{ current_time|date:"H:i" }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="panel">
+    <div class="muted">売上合計</div>
+    <div class="kpi">¥{{ sales_total_amount }}</div>
+  </div>
+  <div class="panel">
+    <div class="muted">現金売上</div>
+    <div class="kpi">¥{{ cash_sales_amount }}</div>
+  </div>
+  <div class="panel">
+    <div class="muted">現金出金</div>
+    <div class="kpi">¥{{ cash_out_amount }}</div>
+  </div>
+  <div class="panel">
+    <div class="muted">レジ残高想定</div>
+    <div class="kpi">¥{{ expected_cash_amount }}</div>
+  </div>
+</div>
+
+<div class="panel menu-panel">
+  <div class="daily-headline">
+    {% if latest_cash_closing %}
+      <div class="muted">最新締め: 実際有高 ¥{{ latest_cash_closing.actual_cash_amount }} / 差額 ¥{{ latest_cash_closing.cash_difference_amount }}</div>
+    {% endif %}
+  </div>
+  <div class="daily-menu" style="margin-top:14px;">
+    {% for item in menu_items %}
+      <button type="button" class="menu-trigger secondary" onclick="openDailyDialog('{{ item.key }}')">{{ item.label }}</button>
+    {% endfor %}
+    <a class="button secondary" href="{% url 'cashbook:daily_sales_list' %}" style="margin-left:auto;">売上内容確認</a>
+  </div>
+</div>
+
+<div class="panel timeline-panel">
+  <div class="daily-headline">
+    <div><h2 style="margin-bottom:0;">当日トピック</h2></div>
+  </div>
+  {% if timeline_events %}
+    <div class="timeline-header">
+      <div>時刻</div>
+      <div>内容</div>
+      <div style="text-align:right;">金額</div>
+      <div style="text-align:right;">レジ影響</div>
+      <div style="text-align:right;">残高想定</div>
+    </div>
+    <div class="timeline-list">
+      {% for event in timeline_events %}
+        <div class="timeline-item">
+          <div class="timeline-time">{{ event.happened_at|date:"H:i" }}</div>
+          <div class="timeline-main">
+            <span class="topic-chip topic-{{ event.category }}">{{ event.title }}</span>
+            <div class="timeline-title">{{ event.title }}</div>
+            <div class="timeline-detail">{{ event.detail }}</div>
+          </div>
+          <div class="timeline-amount">
+            <strong>¥{{ event.amount }}</strong>
+          </div>
+          <div class="timeline-cash-impact {% if event.cash_delta == 0 %}no-impact{% endif %}">
+            <strong>{{ event.cash_delta_label }}</strong>
+          </div>
+          <div class="timeline-balance">
+            <strong>{{ event.balance_after_label }}</strong>
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="empty-note">まだ当日のトピックがありません。上の登録メニューから追加してください。</div>
+  {% endif %}
+</div>
+
+<dialog id="daily-dialog-prepare" class="daily-dialog">
+  <div class="daily-dialog-head">
+    <div>
+      <h2 style="margin-bottom:4px;">レジ準備</h2>
+      <div class="muted">営業開始前のレジ準備金を登録します。</div>
+    </div>
+    <button type="button" class="secondary" onclick="closeDailyDialog('prepare')">閉じる</button>
+  </div>
+  <div class="daily-dialog-body">
+    <form method="post" action="{% url 'cashbook:create_cash_preparation' %}" class="daily-dialog-form">
+      {% csrf_token %}
+      <div class="muted">営業日 {{ cash_preparation_business_date }}</div>
+      <div class="form-grid">{% for field in cash_preparation_form %}<div><label>{{ field.label }}</label>{{ field }}</div>{% endfor %}</div>
+      <div class="daily-dialog-actions">
+        <span class="muted">登録後、タイムラインに反映します。</span>
+        <button type="submit">登録</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<dialog id="daily-dialog-payout" class="daily-dialog">
+  <div class="daily-dialog-head">
+    <div>
+      <h2 style="margin-bottom:4px;">日払い</h2>
+      <div class="muted">申請額から10%控除して手渡し額を登録します。</div>
+    </div>
+    <button type="button" class="secondary" onclick="closeDailyDialog('payout')">閉じる</button>
+  </div>
+  <div class="daily-dialog-body">
+    <form method="post" action="{% url 'cashbook:create_daily_payout' %}" class="daily-dialog-form">
+      {% csrf_token %}
+      <div class="muted">営業日 {{ daily_payout_business_date }}</div>
+      <div class="muted">支払方法 現金</div>
+      <div class="form-grid">
+        <div style="grid-column:1 / -1;">
+          <input type="hidden" name="{{ daily_payout_form.employee.html_name }}" value="" id="daily-payout-employee-input">
+          <div class="product-group-stack">
+            <div class="product-group">
+              <div class="product-group-label">キャスト</div>
+              <div class="daily-choice-grid" id="daily-payout-employee-group">
+                {% for employee in daily_payout_casts %}
+                  <button type="button" class="daily-choice-pill" data-choice-value="{{ employee.id }}" onclick="selectDailyPayoutEmployee(this)">{{ employee.display_name }}</button>
+                {% empty %}
+                  <div class="muted">対象のキャストがいません。</div>
+                {% endfor %}
+              </div>
+            </div>
+            <div class="product-group">
+              <div class="product-group-label">黒服</div>
+              <div class="daily-choice-grid" id="daily-payout-boy-group">
+                {% for employee in daily_payout_boys %}
+                  <button type="button" class="daily-choice-pill" data-choice-value="{{ employee.id }}" onclick="selectDailyPayoutEmployee(this)">{{ employee.display_name }}</button>
+                {% empty %}
+                  <div class="muted">対象の黒服がいません。</div>
+                {% endfor %}
+              </div>
+            </div>
+          </div>
+        </div>
+        <div>
+          <label>{{ daily_payout_form.requested_amount.label }}</label>
+          {{ daily_payout_form.requested_amount }}
+        </div>
+        <div>
+          <label>受け渡し現金</label>
+          <div class="panel" style="padding:12px 14px; min-height:48px; display:flex; align-items:center;">
+            <strong id="daily-payout-handed-amount">¥0</strong>
+          </div>
+        </div>
+        <div style="grid-column:1 / -1;">
+          <label>{{ daily_payout_form.remarks.label }}</label>
+          {{ daily_payout_form.remarks }}
+        </div>
+      </div>
+      <div class="daily-dialog-actions">
+        <button type="submit">登録</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<dialog id="daily-dialog-collection" class="daily-dialog">
+  <div class="daily-dialog-head">
+    <div>
+      <h2 style="margin-bottom:4px;">途中回収</h2>
+      <div class="muted">レジから抜く現金を登録します。</div>
+    </div>
+    <button type="button" class="secondary" onclick="closeDailyDialog('collection')">閉じる</button>
+  </div>
+  <div class="daily-dialog-body">
+    <form method="post" action="{% url 'cashbook:create_cash_collection' %}" class="daily-dialog-form">
+      {% csrf_token %}
+      <div class="muted">営業日 {{ cash_collection_business_date }}</div>
+      <div class="form-grid">
+        <div style="grid-column:1 / -1;">
+          <label>{{ cash_collection_form.collection_type.label }}</label>
+          <input type="hidden" name="{{ cash_collection_form.collection_type.html_name }}" value="{{ cash_collection_form.collection_type.value|default:'safe_deposit' }}" id="cash-collection-type-input">
+          <div class="daily-choice-grid" id="cash-collection-type-group">
+            <button type="button" class="daily-choice-pill active" data-choice-value="safe_deposit" onclick="selectDailyCollectionType(this)">金庫投入</button>
+            <button type="button" class="daily-choice-pill" data-choice-value="owner_pickup" onclick="selectDailyCollectionType(this)">オーナー回収</button>
+            <button type="button" class="daily-choice-pill" data-choice-value="other" onclick="selectDailyCollectionType(this)">その他</button>
+          </div>
+        </div>
+        <div>
+          <label>{{ cash_collection_form.amount.label }}</label>
+          {{ cash_collection_form.amount }}
+        </div>
+        <div id="cash-collection-remarks-wrap" class="field-disabled">
+          <label>{{ cash_collection_form.remarks.label }}</label>
+          {{ cash_collection_form.remarks }}
+        </div>
+      </div>
+      <div class="daily-dialog-actions">
+        <span class="muted">金庫投入・オーナー回収・その他を残高想定に反映します。</span>
+        <button type="submit">登録</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<dialog id="daily-dialog-advance" class="daily-dialog">
+  <div class="daily-dialog-head">
+    <div>
+      <h2 style="margin-bottom:4px;">前借り</h2>
+      <div class="muted">前借り金額をそのまま登録します。</div>
+    </div>
+    <button type="button" class="secondary" onclick="closeDailyDialog('advance')">閉じる</button>
+  </div>
+  <div class="daily-dialog-body">
+    <form method="post" action="{% url 'cashbook:create_employee_advance' %}" class="daily-dialog-form">
+      {% csrf_token %}
+      <div class="muted">営業日 {{ advance_business_date }}</div>
+      <div class="form-grid">
+        <div style="grid-column:1 / -1;">
+          <input type="hidden" name="{{ advance_form.employee.html_name }}" value="" id="advance-employee-input">
+          <div class="product-group-stack">
+            <div class="product-group">
+              <div class="product-group-label">キャスト</div>
+              <div class="daily-choice-grid" id="advance-employee-cast-group">
+                {% for employee in advance_casts %}
+                  <button type="button" class="daily-choice-pill" data-choice-value="{{ employee.id }}" onclick="selectAdvanceEmployee(this)">{{ employee.display_name }}</button>
+                {% empty %}
+                  <div class="muted">対象のキャストがいません。</div>
+                {% endfor %}
+              </div>
+            </div>
+            <div class="product-group">
+              <div class="product-group-label">黒服</div>
+              <div class="daily-choice-grid" id="advance-employee-boy-group">
+                {% for employee in advance_boys %}
+                  <button type="button" class="daily-choice-pill" data-choice-value="{{ employee.id }}" onclick="selectAdvanceEmployee(this)">{{ employee.display_name }}</button>
+                {% empty %}
+                  <div class="muted">対象の黒服がいません。</div>
+                {% endfor %}
+              </div>
+            </div>
+          </div>
+        </div>
+        <div style="grid-column:1 / -1;">
+          <label>{{ advance_form.funding_source.label }}</label>
+          <input type="hidden" name="{{ advance_form.funding_source.html_name }}" value="cash_register" id="advance-funding-source-input">
+          <div class="daily-choice-grid" id="advance-funding-source-group">
+            <button type="button" class="daily-choice-pill active" data-choice-value="cash_register" onclick="selectAdvanceFundingSource(this)">レジ現金</button>
+            <button type="button" class="daily-choice-pill" data-choice-value="owner_transfer" onclick="selectAdvanceFundingSource(this)">オーナー振込</button>
+          </div>
+        </div>
+        <div>
+          <label>{{ advance_form.amount.label }}</label>
+          {{ advance_form.amount }}
+        </div>
+        <div>
+          <label>前借り金額</label>
+          <div class="panel" style="padding:12px 14px; min-height:48px; display:flex; align-items:center;">
+            <strong id="advance-amount-preview">¥0</strong>
+          </div>
+        </div>
+        <div style="grid-column:1 / -1;">
+          <label>{{ advance_form.remarks.label }}</label>
+          {{ advance_form.remarks }}
+        </div>
+      </div>
+      <div class="daily-dialog-actions">
+        <button type="submit">登録</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<dialog id="daily-dialog-deduction" class="daily-dialog">
+  <div class="daily-dialog-head">
+    <div>
+      <h2 style="margin-bottom:4px;">天引き</h2>
+      <div class="muted">給与控除として登録します。</div>
+    </div>
+    <button type="button" class="secondary" onclick="closeDailyDialog('deduction')">閉じる</button>
+  </div>
+  <div class="daily-dialog-body">
+    <form method="post" action="{% url 'cashbook:create_employee_deduction' %}" class="daily-dialog-form">
+      {% csrf_token %}
+      <div class="muted">営業日 {{ deduction_business_date }}</div>
+      <div class="muted">給与控除</div>
+      <div class="form-grid">
+        <div style="grid-column:1 / -1;">
+          <input type="hidden" name="{{ deduction_form.employee.html_name }}" value="" id="deduction-employee-input">
+          <div class="product-group-stack">
+            <div class="product-group">
+              <div class="product-group-label">キャスト</div>
+              <div class="daily-choice-grid" id="deduction-employee-cast-group">
+                {% for employee in deduction_casts %}
+                  <button type="button" class="daily-choice-pill" data-choice-value="{{ employee.id }}" onclick="selectDeductionEmployee(this)">{{ employee.display_name }}</button>
+                {% empty %}
+                  <div class="muted">対象のキャストがいません。</div>
+                {% endfor %}
+              </div>
+            </div>
+            <div class="product-group">
+              <div class="product-group-label">黒服</div>
+              <div class="daily-choice-grid" id="deduction-employee-boy-group">
+                {% for employee in deduction_boys %}
+                  <button type="button" class="daily-choice-pill" data-choice-value="{{ employee.id }}" onclick="selectDeductionEmployee(this)">{{ employee.display_name }}</button>
+                {% empty %}
+                  <div class="muted">対象の黒服がいません。</div>
+                {% endfor %}
+              </div>
+            </div>
+          </div>
+        </div>
+        <div style="grid-column:1 / -1;">
+          <input type="hidden" name="{{ deduction_form.deduction_type.html_name }}" value="hair_make" id="deduction-type-input">
+          <div class="daily-choice-grid" id="deduction-type-group">
+            <button type="button" class="daily-choice-pill active" data-choice-value="hair_make" onclick="selectDeductionType(this)">ヘアメイク</button>
+            <button type="button" class="daily-choice-pill" data-choice-value="transport" onclick="selectDeductionType(this)">送り</button>
+            <button type="button" class="daily-choice-pill" data-choice-value="late_fee" onclick="selectDeductionType(this)">遅刻関連</button>
+            <button type="button" class="daily-choice-pill" data-choice-value="other" onclick="selectDeductionType(this)">その他</button>
+          </div>
+        </div>
+        <div>
+          <label>{{ deduction_form.amount.label }}</label>
+          {{ deduction_form.amount }}
+        </div>
+        <div>
+          <label>控除金額</label>
+          <div class="panel" style="padding:12px 14px; min-height:48px; display:flex; align-items:center;">
+            <strong id="deduction-amount-preview">¥0</strong>
+          </div>
+        </div>
+        <div id="deduction-remarks-wrap" class="field-disabled" style="grid-column:1 / -1;">
+          <label>{{ deduction_form.remarks.label }}</label>
+          {{ deduction_form.remarks }}
+        </div>
+      </div>
+      <div class="daily-dialog-actions">
+        <button type="submit">登録</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<dialog id="daily-dialog-expense" class="daily-dialog">
+  <div class="daily-dialog-head">
+    <div>
+      <h2 style="margin-bottom:4px;">経費</h2>
+      <div class="muted">大区分と内訳を選んで登録します。</div>
+    </div>
+    <button type="button" class="secondary" onclick="closeDailyDialog('expense')">閉じる</button>
+  </div>
+  <div class="daily-dialog-body">
+    <form method="post" action="{% url 'cashbook:create_expense' %}" class="daily-dialog-form">
+      {% csrf_token %}
+      <div class="muted">営業日 {{ expense_business_date }}</div>
+      <div class="form-grid">
+        <div style="grid-column:1 / -1;">
+          <input type="hidden" name="{{ expense_form.category.html_name }}" value="purchase" id="expense-category-input">
+          <div class="daily-choice-grid" id="expense-category-group">
+            {% for primary in expense_primary_categories %}
+              <button
+                type="button"
+                class="daily-choice-pill {% if primary.mapped_cashbook_category == 'purchase' and forloop.first %}active{% endif %}"
+                data-choice-value="{{ primary.mapped_cashbook_category }}"
+                onclick="selectExpenseCategory(this)"
+              >{{ primary.name }}</button>
+            {% endfor %}
+          </div>
+        </div>
+        <div style="grid-column:1 / -1;">
+          <input type="hidden" name="{{ expense_form.expense_subcategory.html_name }}" value="" id="expense-subcategory-input">
+          <div class="product-group-stack">
+            {% for primary in expense_primary_categories %}
+              <div class="product-group expense-subcategory-group" data-category="{{ primary.mapped_cashbook_category }}">
+                <div class="product-group-label">{{ primary.name }}</div>
+                <div class="daily-choice-grid">
+                  {% for sub in expense_subcategories %}
+                    {% if sub.parent_id == primary.id %}
+                      <button
+                        type="button"
+                        class="daily-choice-pill"
+                        data-choice-value="{{ sub.id }}"
+                        onclick="selectExpenseSubcategory(this)"
+                      >{{ sub.name }}</button>
+                    {% endif %}
+                  {% endfor %}
+                </div>
+              </div>
+            {% endfor %}
+          </div>
+        </div>
+        <div style="grid-column:1 / -1;">
+          <label>{{ expense_form.payment_method.label }}</label>
+          <input type="hidden" name="{{ expense_form.payment_method.html_name }}" value="cash" id="expense-payment-method-input">
+          <div class="daily-choice-grid" id="expense-payment-method-group">
+            <button type="button" class="daily-choice-pill active" data-choice-value="cash" onclick="selectExpensePaymentMethod(this)">現金</button>
+            <button type="button" class="daily-choice-pill" data-choice-value="transfer" onclick="selectExpensePaymentMethod(this)">振込</button>
+          </div>
+        </div>
+        <div>
+          <label>{{ expense_form.amount.label }}</label>
+          {{ expense_form.amount }}
+        </div>
+        <div>
+          <label>支出金額</label>
+          <div class="panel" style="padding:12px 14px; min-height:48px; display:flex; align-items:center;">
+            <strong id="expense-amount-preview">¥0</strong>
+          </div>
+        </div>
+        <div style="grid-column:1 / -1;">
+          <label>{{ expense_form.description.label }}</label>
+          {{ expense_form.description }}
+        </div>
+      </div>
+      <div class="daily-dialog-actions">
+        <button type="submit">登録</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<dialog id="daily-dialog-closing" class="daily-dialog">
+  <div class="daily-dialog-head">
+    <div>
+      <h2 style="margin-bottom:4px;">レジ締め</h2>
+      <div class="muted">当日の現金想定と実際有高の差額を保存します。</div>
+    </div>
+    <button type="button" class="secondary" onclick="closeDailyDialog('closing')">閉じる</button>
+  </div>
+  <div class="daily-dialog-body">
+    <form method="post" action="{% url 'cashbook:create_cash_closing' %}" class="daily-dialog-form">
+      {% csrf_token %}
+      <div class="muted">営業日 {{ cash_closing_business_date }}</div>
+      <div class="form-grid">
+        {% for field in cash_closing_form %}
+          <div {% if field.name == 'remarks' %}style="grid-column:1 / -1;"{% endif %}>
+            <label>{{ field.label }}</label>{{ field }}
+          </div>
+        {% endfor %}
+      </div>
+      <div class="daily-dialog-actions">
+        <span class="muted">保存するとタイムラインにも反映します。</span>
+        <button type="submit" class="secondary">保存</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<script>
+  function openDailyDialog(key) {
+    const dialog = document.getElementById(`daily-dialog-${key}`);
+    if (dialog) {
+      dialog.showModal();
+    }
+  }
+
+  function closeDailyDialog(key) {
+    const dialog = document.getElementById(`daily-dialog-${key}`);
+    if (dialog) {
+      dialog.close();
+    }
+  }
+
+  function selectDailyCollectionType(button) {
+    const group = document.getElementById("cash-collection-type-group");
+    const input = document.getElementById("cash-collection-type-input");
+    const remarksWrap = document.getElementById("cash-collection-remarks-wrap");
+    const remarksInput = remarksWrap ? remarksWrap.querySelector("input, textarea") : null;
+    if (!group || !input) {
+      return;
+    }
+    group.querySelectorAll(".daily-choice-pill").forEach((pill) => pill.classList.remove("active"));
+    button.classList.add("active");
+    input.value = button.dataset.choiceValue || "";
+    const isOther = input.value === "other";
+    if (remarksWrap && remarksInput) {
+      remarksWrap.classList.toggle("field-disabled", !isOther);
+      remarksInput.required = isOther;
+      remarksInput.disabled = !isOther;
+      if (!isOther) {
+        remarksInput.value = "";
+      }
+    }
+  }
+
+  function selectDailyPayoutEmployee(button) {
+    const input = document.getElementById("daily-payout-employee-input");
+    const groups = ["daily-payout-employee-group", "daily-payout-boy-group"];
+    groups.forEach((groupId) => {
+      const group = document.getElementById(groupId);
+      if (group) {
+        group.querySelectorAll(".daily-choice-pill").forEach((pill) => pill.classList.remove("active"));
+      }
+    });
+    button.classList.add("active");
+    if (input) {
+      input.value = button.dataset.choiceValue || "";
+    }
+  }
+
+  function recalcDailyPayoutHandedAmount() {
+    const requestedInput = document.getElementById("id_requested_amount");
+    const output = document.getElementById("daily-payout-handed-amount");
+    if (!requestedInput || !output) {
+      return;
+    }
+    const requested = Number(requestedInput.value || 0);
+    if (!requested || requested < 0) {
+      output.textContent = "¥0";
+      return;
+    }
+    const deducted = Math.round(requested * 0.1);
+    const handed = Math.max(requested - deducted, 0);
+    output.textContent = `¥${handed.toLocaleString("ja-JP")}`;
+  }
+
+  function selectAdvanceEmployee(button) {
+    const input = document.getElementById("advance-employee-input");
+    ["advance-employee-cast-group", "advance-employee-boy-group"].forEach((groupId) => {
+      const group = document.getElementById(groupId);
+      if (group) {
+        group.querySelectorAll(".daily-choice-pill").forEach((pill) => pill.classList.remove("active"));
+      }
+    });
+    button.classList.add("active");
+    if (input) {
+      input.value = button.dataset.choiceValue || "";
+    }
+  }
+
+  function selectAdvanceFundingSource(button) {
+    const group = document.getElementById("advance-funding-source-group");
+    const input = document.getElementById("advance-funding-source-input");
+    if (!group || !input) {
+      return;
+    }
+    group.querySelectorAll(".daily-choice-pill").forEach((pill) => pill.classList.remove("active"));
+    button.classList.add("active");
+    input.value = button.dataset.choiceValue || "";
+  }
+
+  function recalcAdvanceAmountPreview() {
+    const amountInput = document.querySelector('#daily-dialog-advance input[name="{{ advance_form.amount.html_name }}"]');
+    const output = document.getElementById("advance-amount-preview");
+    if (!amountInput || !output) {
+      return;
+    }
+    const amount = Number(amountInput.value || 0);
+    output.textContent = `¥${Math.max(amount, 0).toLocaleString("ja-JP")}`;
+  }
+
+  function selectDeductionEmployee(button) {
+    const input = document.getElementById("deduction-employee-input");
+    ["deduction-employee-cast-group", "deduction-employee-boy-group"].forEach((groupId) => {
+      const group = document.getElementById(groupId);
+      if (group) {
+        group.querySelectorAll(".daily-choice-pill").forEach((pill) => pill.classList.remove("active"));
+      }
+    });
+    button.classList.add("active");
+    if (input) {
+      input.value = button.dataset.choiceValue || "";
+    }
+  }
+
+  function selectDeductionType(button) {
+    const group = document.getElementById("deduction-type-group");
+    const input = document.getElementById("deduction-type-input");
+    const remarksWrap = document.getElementById("deduction-remarks-wrap");
+    const remarksInput = remarksWrap ? remarksWrap.querySelector("input, textarea") : null;
+    if (!group || !input) {
+      return;
+    }
+    group.querySelectorAll(".daily-choice-pill").forEach((pill) => pill.classList.remove("active"));
+    button.classList.add("active");
+    input.value = button.dataset.choiceValue || "";
+    const isOther = input.value === "other";
+    if (remarksWrap && remarksInput) {
+      remarksWrap.classList.toggle("field-disabled", !isOther);
+      remarksInput.required = isOther;
+      remarksInput.disabled = !isOther;
+      if (!isOther) {
+        remarksInput.value = "";
+      }
+    }
+  }
+
+  function recalcDeductionAmountPreview() {
+    const amountInput = document.querySelector('#daily-dialog-deduction input[name="{{ deduction_form.amount.html_name }}"]');
+    const output = document.getElementById("deduction-amount-preview");
+    if (!amountInput || !output) {
+      return;
+    }
+    const amount = Number(amountInput.value || 0);
+    output.textContent = `¥${Math.max(amount, 0).toLocaleString("ja-JP")}`;
+  }
+
+  function selectExpenseCategory(button) {
+    const group = document.getElementById("expense-category-group");
+    const input = document.getElementById("expense-category-input");
+    const subInput = document.getElementById("expense-subcategory-input");
+    if (!group || !input) {
+      return;
+    }
+    group.querySelectorAll(".daily-choice-pill").forEach((pill) => pill.classList.remove("active"));
+    button.classList.add("active");
+    input.value = button.dataset.choiceValue || "";
+    document.querySelectorAll(".expense-subcategory-group").forEach((section) => {
+      const active = section.dataset.category === input.value;
+      section.style.display = active ? "" : "none";
+      if (!active) {
+        section.querySelectorAll(".daily-choice-pill").forEach((pill) => pill.classList.remove("active"));
+      }
+    });
+    if (subInput) {
+      subInput.value = "";
+    }
+  }
+
+  function selectExpenseSubcategory(button) {
+    const section = button.closest(".expense-subcategory-group");
+    const input = document.getElementById("expense-subcategory-input");
+    if (!section || !input) {
+      return;
+    }
+    section.querySelectorAll(".daily-choice-pill").forEach((pill) => pill.classList.remove("active"));
+    button.classList.add("active");
+    input.value = button.dataset.choiceValue || "";
+  }
+
+  function selectExpensePaymentMethod(button) {
+    const group = document.getElementById("expense-payment-method-group");
+    const input = document.getElementById("expense-payment-method-input");
+    if (!group || !input) {
+      return;
+    }
+    group.querySelectorAll(".daily-choice-pill").forEach((pill) => pill.classList.remove("active"));
+    button.classList.add("active");
+    input.value = button.dataset.choiceValue || "";
+  }
+
+  function recalcExpenseAmountPreview() {
+    const amountInput = document.querySelector('#daily-dialog-expense input[name="{{ expense_form.amount.html_name }}"]');
+    const output = document.getElementById("expense-amount-preview");
+    if (!amountInput || !output) {
+      return;
+    }
+    const amount = Number(amountInput.value || 0);
+    output.textContent = `¥${Math.max(amount, 0).toLocaleString("ja-JP")}`;
+  }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    const activeButton = document.querySelector('#cash-collection-type-group .daily-choice-pill.active');
+    if (activeButton) {
+      selectDailyCollectionType(activeButton);
+    }
+    const requestedInput = document.getElementById("id_requested_amount");
+    if (requestedInput) {
+      requestedInput.addEventListener("input", recalcDailyPayoutHandedAmount);
+      recalcDailyPayoutHandedAmount();
+    }
+    const advanceAmountInput = document.querySelector('#daily-dialog-advance #id_amount');
+    if (advanceAmountInput) {
+      advanceAmountInput.addEventListener("input", recalcAdvanceAmountPreview);
+      recalcAdvanceAmountPreview();
+    }
+    const activeDeductionType = document.querySelector('#deduction-type-group .daily-choice-pill.active');
+    if (activeDeductionType) {
+      selectDeductionType(activeDeductionType);
+    }
+    const deductionAmountInput = document.querySelector('#daily-dialog-deduction input[name="{{ deduction_form.amount.html_name }}"]');
+    if (deductionAmountInput) {
+      deductionAmountInput.addEventListener("input", recalcDeductionAmountPreview);
+      recalcDeductionAmountPreview();
+    }
+    const activeExpenseCategory = document.querySelector('#expense-category-group .daily-choice-pill.active');
+    if (activeExpenseCategory) {
+      selectExpenseCategory(activeExpenseCategory);
+    }
+    const expenseAmountInput = document.querySelector('#daily-dialog-expense input[name="{{ expense_form.amount.html_name }}"]');
+    if (expenseAmountInput) {
+      expenseAmountInput.addEventListener("input", recalcExpenseAmountPreview);
+      recalcExpenseAmountPreview();
+    }
+  });
+</script>
+{% endblock %}

@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% block title %}出勤/待機管理 | CLUB 管理システムデモ{% endblock %}
+{% block content %}
+<div class="grid cols-4" style="margin-bottom:16px;">
+  <div class="panel"><div class="muted">営業日</div><div class="kpi">{{ business_date }}</div></div>
+  <div class="panel"><div class="muted">現在時刻</div><div class="kpi">{{ current_time|date:"H:i" }}</div></div>
+  <div class="panel"><div class="muted">勤務中</div><div class="kpi">{{ summary.working_count }}名</div></div>
+  <div class="panel">
+    <div class="muted">キャスト 接客 / 待機 / 休憩</div>
+    <div class="kpi">{{ summary.cast_serving_count }} / {{ summary.cast_waiting_count }} / {{ summary.cast_break_count }}</div>
+  </div>
+  <div class="panel">
+    <div class="muted">黒服 勤務中 / 休憩</div>
+    <div class="kpi">{{ summary.boy_working_count }} / {{ summary.boy_break_count }}</div>
+  </div>
+</div>
+
+<div class="panel" style="margin-bottom:16px;">
+  <div class="attendance-filter-grid">
+    <div>
+      <div class="muted" style="margin-bottom:8px;">従業員種別</div>
+      <div class="actions">
+        <a class="filter-chip {% if employee_type_filter == 'all' %}active{% endif %}" href="{% url 'attendance:status_board' %}?employee_type=all&status={{ status_filter }}&sort={{ sort_key }}">すべて</a>
+        <a class="filter-chip {% if employee_type_filter == 'cast' %}active{% endif %}" href="{% url 'attendance:status_board' %}?employee_type=cast&status={{ status_filter }}&sort={{ sort_key }}">キャスト</a>
+        <a class="filter-chip {% if employee_type_filter == 'boy' %}active{% endif %}" href="{% url 'attendance:status_board' %}?employee_type=boy&status={{ status_filter }}&sort={{ sort_key }}">黒服</a>
+      </div>
+    </div>
+    <div>
+      <div class="muted" style="margin-bottom:8px;">状態</div>
+      <div class="actions">
+        <a class="filter-chip {% if status_filter == 'all' %}active{% endif %}" href="{% url 'attendance:status_board' %}?employee_type={{ employee_type_filter }}&status=all&sort={{ sort_key }}">すべて</a>
+        <a class="filter-chip {% if status_filter == 'off' %}active{% endif %}" href="{% url 'attendance:status_board' %}?employee_type={{ employee_type_filter }}&status=off&sort={{ sort_key }}">未出勤</a>
+        <a class="filter-chip {% if status_filter == 'waiting' %}active{% endif %}" href="{% url 'attendance:status_board' %}?employee_type={{ employee_type_filter }}&status=waiting&sort={{ sort_key }}">待機</a>
+        <a class="filter-chip {% if status_filter == 'serving' %}active{% endif %}" href="{% url 'attendance:status_board' %}?employee_type={{ employee_type_filter }}&status=serving&sort={{ sort_key }}">接客中/勤務中</a>
+        <a class="filter-chip {% if status_filter == 'break' %}active{% endif %}" href="{% url 'attendance:status_board' %}?employee_type={{ employee_type_filter }}&status=break&sort={{ sort_key }}">休憩</a>
+      </div>
+    </div>
+    <div>
+      <div class="muted" style="margin-bottom:8px;">ソート</div>
+      <div class="actions">
+        <a class="filter-chip {% if sort_key == 'default' %}active{% endif %}" href="{% url 'attendance:status_board' %}?employee_type={{ employee_type_filter }}&status={{ status_filter }}&sort=default">標準</a>
+        <a class="filter-chip {% if sort_key == 'name' %}active{% endif %}" href="{% url 'attendance:status_board' %}?employee_type={{ employee_type_filter }}&status={{ status_filter }}&sort=name">名前</a>
+        <a class="filter-chip {% if sort_key == 'waiting' %}active{% endif %}" href="{% url 'attendance:status_board' %}?employee_type={{ employee_type_filter }}&status={{ status_filter }}&sort=waiting">待機</a>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="panel">
+  <table class="table">
+    <thead>
+      <tr>
+        <th>従業員</th>
+        <th>種別</th>
+        <th>状態</th>
+        <th>出勤</th>
+        <th>勤務時間</th>
+        <th>休憩時間</th>
+        <th>テーブル</th>
+        <th>操作</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+        <tr>
+          <td>
+            <strong>{{ row.employee.display_name }}</strong><br>
+            <span class="muted">{{ row.employee.employee_code }}</span>
+          </td>
+          <td>{{ row.employee.get_employee_type_display }}</td>
+          <td>
+            <span class="status-chip {{ row.status.chip_class }}">{{ row.status.label }}</span><br>
+            <span class="muted">{{ row.status_duration_label }}</span>
+          </td>
+          <td>{% if row.clock_in_at %}{{ row.clock_in_at|date:"H:i" }}{% else %}<span class="muted">-</span>{% endif %}</td>
+          <td>{{ row.work_duration_label }}</td>
+          <td>{{ row.break_duration_label }}</td>
+          <td>
+            {% if row.current_table %}
+              {{ row.current_table.table_code }}
+            {% else %}
+              <span class="muted">-</span>
+            {% endif %}
+          </td>
+          <td>
+            <form method="post" action="{% url 'attendance:apply_employee_action' row.employee.id %}" class="actions">
+              {% csrf_token %}
+              <input type="hidden" name="next" value="{{ request.get_full_path }}">
+              {% if not row.attendance %}
+                <button type="submit" name="action" value="clock_in">出勤</button>
+              {% else %}
+                <button type="submit" name="action" value="set_break" class="{% if row.status.code == 'break' %}{% else %}secondary{% endif %}">休憩</button>
+                <button type="submit" name="action" value="clock_out" class="danger">退勤</button>
+              {% endif %}
+            </form>
+          </td>
+        </tr>
+      {% empty %}
+        <tr>
+          <td colspan="8" class="muted">該当する従業員はいません。</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+<style>
+  .attendance-filter-grid {
+    display: grid;
+    gap: 16px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 0.9fr);
+  }
+  .filter-chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 999px;
+    padding: 10px 14px;
+    background: rgba(255,255,255,0.04);
+    border: 1px solid var(--line);
+    color: var(--text);
+    font-weight: 700;
+  }
+  .filter-chip.active {
+    background: rgba(59,162,114,0.18);
+    border-color: rgba(59,162,114,0.55);
+    color: #8af0be;
+  }
+  @media (max-width: 900px) {
+    .attendance-filter-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
+{% endblock %}

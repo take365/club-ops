@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}ダッシュボード{% endblock %}
+{% block content %}
+<div class="grid cols-4">
+  <div class="panel"><div class="muted">営業日</div><div class="kpi">{{ business_date }}</div></div>
+  <div class="panel"><div class="muted">在席卓数</div><div class="kpi">{{ active_tables }}</div></div>
+  <div class="panel"><div class="muted">会計中伝票</div><div class="kpi">{{ open_slip_count }}</div></div>
+  <div class="panel"><div class="muted">確定伝票</div><div class="kpi">{{ closed_slip_count }}</div></div>
+  <div class="panel"><div class="muted">現金売上</div><div class="kpi">¥{{ cash_sales_amount }}</div></div>
+  <div class="panel"><div class="muted">カード売上</div><div class="kpi">¥{{ card_sales_amount }}</div></div>
+  <div class="panel"><div class="muted">日払い総額</div><div class="kpi">¥{{ daily_payout_amount }}</div></div>
+  <div class="panel"><div class="muted">前借り・経費</div><div class="kpi">¥{{ advance_amount|add:expense_amount }}</div></div>
+</div>
+{% endblock %}

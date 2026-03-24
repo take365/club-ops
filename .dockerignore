@@ -1,0 +1,14 @@
+.git
+.venv
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache
+node_modules
+backups
+logs
+src/staticfiles
+src/__pycache__
+**/__pycache__
+*.sqlite3-journal

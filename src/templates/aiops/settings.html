@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block title %}AI個人設定 | CLUB 管理システムデモ{% endblock %}
+{% block content %}
+<div class="panel">
+  <div style="display:flex; justify-content:space-between; gap:16px; align-items:flex-start; margin-bottom:20px; flex-wrap:wrap;">
+    <div>
+      <h1 style="margin-bottom:6px;">AI個人設定</h1>
+      <div class="muted">黒服向けのAI操作設定です。起動はいまのところ手動のみです。</div>
+    </div>
+    <div class="actions">
+      <a class="button secondary" href="{% url 'sales:floor_list' %}">フロア管理へ戻る</a>
+    </div>
+  </div>
+
+  <form method="post">
+    {% csrf_token %}
+    {% if form.errors %}
+      <div class="flash error" style="margin-bottom:16px;">{{ form.errors }}</div>
+    {% endif %}
+    <div class="grid cols-2">
+      <div class="panel">
+        <h3>音声</h3>
+        <div class="form-grid">
+          <div>
+            <label>{{ form.voice_input_enabled.label }}</label>
+            {{ form.voice_input_enabled }}
+          </div>
+          <div>
+            <label>{{ form.speech_recognition_engine.label }}</label>
+            <select name="{{ form.speech_recognition_engine.name }}" id="{{ form.speech_recognition_engine.id_for_label }}">
+              {% for value, label in form.fields.speech_recognition_engine.choices %}
+                <option value="{{ value }}"{% if form.speech_recognition_engine.value == value %} selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div>
+            <label>{{ form.speech_synthesis_enabled.label }}</label>
+            {{ form.speech_synthesis_enabled }}
+          </div>
+          <div>
+            <label>{{ form.tts_model.label }}</label>
+            <select name="{{ form.tts_model.name }}" id="{{ form.tts_model.id_for_label }}">
+              {% for value, label in form.fields.tts_model.choices %}
+                <option value="{{ value }}"{% if form.tts_model.value == value %} selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div>
+            <label>{{ form.tts_voice.label }}</label>
+            <select name="{{ form.tts_voice.name }}" id="{{ form.tts_voice.id_for_label }}">
+              {% for value, label in form.fields.tts_voice.choices %}
+                <option value="{{ value }}"{% if form.tts_voice.value == value %} selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div style="grid-column:1/-1;">
+            <label>{{ form.tts_style_prompt.label }}</label>
+            {{ form.tts_style_prompt }}
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h3>LLM</h3>
+        <div class="form-grid">
+          <div>
+            <label>{{ form.llm_model.label }}</label>
+            <select name="{{ form.llm_model.name }}" id="{{ form.llm_model.id_for_label }}">
+              {% for value, label in form.fields.llm_model.choices %}
+                <option value="{{ value }}"{% if form.llm_model.value == value %} selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div>
+            <label>{{ form.debug_logging_enabled.label }}</label>
+            {{ form.debug_logging_enabled }}
+          </div>
+          <div>
+            <label>{{ form.skip_confirmation_enabled.label }}</label>
+            {{ form.skip_confirmation_enabled }}
+          </div>
+          <div style="grid-column:1/-1;">
+            <label>{{ form.personal_instruction.label }}</label>
+            {{ form.personal_instruction }}
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="actions" style="margin-top:16px;">
+      <button type="submit">設定を保存</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}CLUB 管理システムデモ{% endblock %}</title>
+  <style>
+    :root {
+      --bg: #0f1117;
+      --panel: #1a1f2b;
+      --panel-soft: #232a39;
+      --line: #364052;
+      --text: #f4f6fb;
+      --muted: #a7b0c0;
+      --accent: #d1a23f;
+      --danger: #d74b4b;
+      --ok: #3ba272;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: radial-gradient(circle at top, #1e2434 0%, var(--bg) 55%);
+      color: var(--text);
+      font-family: "Hiragino Sans", "Yu Gothic", sans-serif;
+    }
+    a { color: inherit; text-decoration: none; }
+    .layout { max-width: 1400px; margin: 0 auto; padding: 20px; }
+    .topbar { display: flex; justify-content: space-between; gap: 16px; align-items: center; margin-bottom: 20px; }
+    .brand { font-size: 28px; letter-spacing: 0.08em; font-weight: 700; }
+    .nav { display: flex; gap: 12px; flex-wrap: wrap; }
+    .nav a { padding: 10px 14px; background: rgba(255,255,255,0.04); border: 1px solid var(--line); border-radius: 12px; }
+    .panel { background: rgba(26, 31, 43, 0.95); border: 1px solid var(--line); border-radius: 18px; padding: 18px; box-shadow: 0 12px 40px rgba(0,0,0,0.25); }
+    .grid { display: grid; gap: 16px; }
+    .grid.cols-4 { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+    .grid.cols-3 { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+    .grid.cols-2 { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+    .kpi { font-size: 28px; font-weight: 700; margin-top: 8px; }
+    .muted { color: var(--muted); }
+    .actions { display: flex; gap: 10px; flex-wrap: wrap; }
+    button, .button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: 0;
+      border-radius: 12px;
+      padding: 12px 16px;
+      background: var(--accent);
+      color: #17130a;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .button.secondary, button.secondary { background: var(--panel-soft); color: var(--text); border: 1px solid var(--line); }
+    .button.danger, button.danger { background: var(--danger); color: #fff; }
+    .table { width: 100%; border-collapse: collapse; }
+    .table th, .table td { padding: 10px 8px; border-bottom: 1px solid rgba(255,255,255,0.08); text-align: left; vertical-align: top; }
+    input, select, textarea {
+      width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line);
+      background: #101520; color: var(--text);
+    }
+    label { display: block; font-size: 13px; margin-bottom: 6px; color: var(--muted); }
+    .form-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+    .flash { padding: 12px 14px; border-radius: 12px; margin-bottom: 10px; }
+    .flash.success { background: rgba(59,162,114,0.16); border: 1px solid rgba(59,162,114,0.45); }
+    .flash.error { background: rgba(215,75,75,0.16); border: 1px solid rgba(215,75,75,0.45); }
+    .status-chip { display: inline-block; border-radius: 999px; padding: 6px 10px; font-size: 12px; font-weight: 700; }
+    .status-open { background: rgba(59,162,114,0.2); color: #8af0be; }
+    .status-alert { background: rgba(215,75,75,0.2); color: #ff9a9a; }
+    .status-closed { background: rgba(209,162,63,0.18); color: #f9d277; }
+    .ai-launcher {
+      min-width: 120px;
+      min-height: 44px;
+      border-radius: 14px;
+      font-size: 16px;
+    }
+    .ai-drawer {
+      position: fixed;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      width: min(760px, calc(100vw - 40px));
+      max-height: min(82vh, 860px);
+      display: none;
+      flex-direction: column;
+      gap: 12px;
+      z-index: 120;
+    }
+    .ai-drawer.open { display: flex; }
+    .ai-chat-log {
+      min-height: 180px;
+      max-height: 320px;
+      overflow: auto;
+      padding: 12px;
+      background: #101520;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .ai-bubble {
+      border-radius: 12px;
+      padding: 10px 12px;
+      background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.08);
+    }
+    .ai-bubble.user { align-self: flex-end; background: rgba(59,162,114,0.16); border-color: rgba(59,162,114,0.28); }
+    .ai-bubble.assistant { align-self: flex-start; }
+    .ai-bubble.debug {
+      align-self: stretch;
+      background: rgba(255,255,255,0.02);
+      border-color: rgba(255,255,255,0.06);
+      color: var(--muted);
+      font-size: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      white-space: pre-wrap;
+    }
+    .ai-result-box {
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      background: #101520;
+      padding: 12px;
+      display: none;
+    }
+    .ai-result-box.open { display: block; }
+    .ai-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      border-radius: 999px;
+      background: rgba(59,162,114,0.14);
+      color: #8af0be;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    h1, h2, h3 { margin-top: 0; }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <div class="topbar">
+      <div class="brand">CLUB 管理システムデモ</div>
+      <div class="nav">
+        <a href="{% url 'sales:floor_list' %}">フロア管理</a>
+        <a href="{% url 'attendance:status_board' %}">出勤管理</a>
+        <a href="{% url 'cashbook:operations' %}">日次管理</a>
+        <a href="{% url 'payroll:batch_list' %}">給与締め</a>
+        {% if ai_assistant_nav_available %}
+          <a href="{% url 'aiops:settings' %}">AI設定</a>
+        {% endif %}
+        <a href="{% url 'admin_maintenance' %}">管理画面</a>
+        {% if request.user.is_authenticated %}
+          <a href="{% url 'logout' %}">ログアウト</a>
+        {% endif %}
+      </div>
+    </div>
+    {% if messages %}
+      {% for message in messages %}
+        <div class="flash {% if message.tags == 'error' %}error{% else %}success{% endif %}">{{ message }}</div>
+      {% endfor %}
+    {% endif %}
+    {% block content %}{% endblock %}
+  </div>
+
+  {% if ai_assistant_available %}
+    <div class="panel ai-drawer" id="ai-assistant-drawer"
+      data-scope="{{ ai_assistant_scope }}"
+      data-path="{{ request.path }}"
+      data-tts-enabled="{% if ai_assistant_setting.speech_synthesis_enabled %}1{% else %}0{% endif %}"
+      data-tts-model="{{ ai_assistant_setting.tts_model }}"
+      data-skip-confirmation="{% if ai_assistant_setting.skip_confirmation_enabled %}1{% else %}0{% endif %}"
+      data-tts-style="{{ ai_assistant_setting.tts_style_prompt|default:'' }}">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
+        <div>
+          <div style="font-weight:700;">AI操作</div>
+          <div class="muted" style="font-size:12px;">
+            {% if ai_assistant_setting.voice_input_enabled %}音声入力ON{% else %}音声入力OFF{% endif %}
+            / {{ ai_assistant_setting.get_speech_recognition_engine_display }}
+          </div>
+        </div>
+        <div class="actions">
+          <a class="button secondary" href="{% url 'aiops:settings' %}" style="padding:8px 12px;">設定</a>
+          <button type="button" class="secondary" style="padding:8px 12px;" onclick="toggleAIAssistant(false)">閉じる</button>
+        </div>
+      </div>
+      <div class="ai-chat-log" id="ai-chat-log">
+        <div class="ai-bubble assistant">指示を入力してください。会計確定は対象外です。</div>
+      </div>
+      <div class="form-grid" style="grid-template-columns:1fr auto;">
+        <div style="grid-column:1/-1;">
+          <label>認識文 / 指示文</label>
+          <textarea id="ai-message-input" rows="3" placeholder="例: A1にモエ1本、ハナに。 / ハナに日払い1万。"></textarea>
+        </div>
+        {% if ai_assistant_setting.voice_input_enabled %}
+          <button type="button" id="ai-voice-button" class="secondary">音声入力</button>
+        {% endif %}
+        <button type="button" onclick="interpretAIAction()">解釈する</button>
+      </div>
+      <div class="ai-result-box" id="ai-result-box">
+        <div style="display:flex; justify-content:space-between; gap:10px; align-items:flex-start; margin-bottom:8px;">
+          <div>
+            <div class="ai-chip" id="ai-scope-chip">確認</div>
+            <div id="ai-summary" style="margin-top:8px; font-weight:700;"></div>
+          </div>
+          <div class="muted" id="ai-confidence" style="font-size:12px;"></div>
+        </div>
+        <div class="muted" id="ai-reply" style="margin-bottom:12px;"></div>
+        <div class="muted" id="ai-blocked-reason" style="margin-bottom:12px; color:#ffb2b2;"></div>
+        <div class="actions">
+          <button type="button" id="ai-execute-button" onclick="executeAIAction()">実行する</button>
+          <button type="button" class="secondary" onclick="clearAIResult()">取り消す</button>
+        </div>
+      </div>
+    </div>
+  {% endif %}
+
+  <script>
+    let currentAIAction = null;
+    let currentAIAudio = null;
+    let aiConversationHistory = [];
+    let aiRecognition = null;
+    let aiRecognitionActive = false;
+
+    function shouldSkipAIConfirmation() {
+      const drawer = document.getElementById("ai-assistant-drawer");
+      return !!(drawer && drawer.dataset.skipConfirmation === "1");
+    }
+
+    function getCookie(name) {
+      const value = `; ${document.cookie}`;
+      const parts = value.split(`; ${name}=`);
+      if (parts.length === 2) {
+        return parts.pop().split(';').shift();
+      }
+      return "";
+    }
+
+    function toggleAIAssistant(forceOpen) {
+      const drawer = document.getElementById("ai-assistant-drawer");
+      if (!drawer) return;
+      const nextState = typeof forceOpen === "boolean" ? forceOpen : !drawer.classList.contains("open");
+      drawer.classList.toggle("open", nextState);
+      if (nextState) {
+        startAIVoiceRecognition();
+      }
+    }
+
+    function isAIAssistantOpen() {
+      const drawer = document.getElementById("ai-assistant-drawer");
+      return !!(drawer && drawer.classList.contains("open"));
+    }
+
+    function startAIVoiceRecognition() {
+      if (!aiRecognition || aiRecognitionActive) return;
+      try {
+        aiRecognition.start();
+      } catch (_error) {
+      }
+    }
+
+    function appendAIMessage(kind, message) {
+      const log = document.getElementById("ai-chat-log");
+      if (!log || !message) return;
+      const bubble = document.createElement("div");
+      bubble.className = `ai-bubble ${kind}`;
+      bubble.textContent = message;
+      log.appendChild(bubble);
+      log.scrollTop = log.scrollHeight;
+      if (kind === "user" || kind === "assistant") {
+        aiConversationHistory.push({
+          role: kind,
+          content: message,
+        });
+        aiConversationHistory = aiConversationHistory.slice(-12);
+      }
+    }
+
+    function speakAIMessageWithBrowser(message) {
+      const drawer = document.getElementById("ai-assistant-drawer");
+      if (!drawer || drawer.dataset.ttsEnabled !== "1" || !message) return Promise.resolve();
+      if (!("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") return Promise.resolve();
+      const utterance = new SpeechSynthesisUtterance(message);
+      utterance.lang = "ja-JP";
+      utterance.rate = 1.0;
+      utterance.pitch = 1.0;
+      const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+      const jaVoice = voices.find((voice) => voice.lang && voice.lang.toLowerCase().startsWith("ja"));
+      if (jaVoice) {
+        utterance.voice = jaVoice;
+      }
+      return new Promise((resolve) => {
+        utterance.onend = function () {
+          resolve();
+        };
+        utterance.onerror = function () {
+          resolve();
+        };
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(utterance);
+      });
+    }
+
+    async function speakAIMessage(message) {
+      const drawer = document.getElementById("ai-assistant-drawer");
+      if (!drawer || drawer.dataset.ttsEnabled !== "1" || !message) return;
+      const ttsModel = drawer.dataset.ttsModel || "browser";
+      if (ttsModel === "browser") {
+        await speakAIMessageWithBrowser(message);
+        return;
+      }
+      try {
+        const body = new URLSearchParams({ text: message });
+        const response = await fetch("{% url 'aiops:tts' %}", {
+          method: "POST",
+          headers: { "X-CSRFToken": getCookie("csrftoken") },
+          body,
+        });
+        if (!response.ok) {
+          await speakAIMessageWithBrowser(message);
+          return;
+        }
+        const audioBlob = await response.blob();
+        if (currentAIAudio) {
+          currentAIAudio.pause();
+          currentAIAudio = null;
+        }
+        if ("speechSynthesis" in window) {
+          window.speechSynthesis.cancel();
+        }
+        const audioUrl = URL.createObjectURL(audioBlob);
+        const audio = new Audio(audioUrl);
+        currentAIAudio = audio;
+        await new Promise(async (resolve) => {
+          audio.onended = function () {
+            URL.revokeObjectURL(audioUrl);
+            if (currentAIAudio === audio) {
+              currentAIAudio = null;
+            }
+            resolve();
+          };
+          audio.onerror = async function () {
+            URL.revokeObjectURL(audioUrl);
+            if (currentAIAudio === audio) {
+              currentAIAudio = null;
+            }
+            await speakAIMessageWithBrowser(message);
+            resolve();
+          };
+          try {
+            await audio.play();
+          } catch (_playError) {
+            await speakAIMessageWithBrowser(message);
+            resolve();
+          }
+        });
+      } catch (_error) {
+        await speakAIMessageWithBrowser(message);
+      }
+    }
+
+    function appendAIDebug(data) {
+      if (!data) return;
+      const lines = [];
+      if (typeof data.total_ms !== "undefined") lines.push(`total_ms=${data.total_ms}`);
+      if (typeof data.llm_ms !== "undefined") lines.push(`llm_ms=${data.llm_ms}`);
+      if (typeof data.execute_ms !== "undefined") lines.push(`execute_ms=${data.execute_ms}`);
+      if (typeof data.used_llm !== "undefined") lines.push(`used_llm=${data.used_llm}`);
+      if (typeof data.fallback_used !== "undefined") lines.push(`fallback_used=${data.fallback_used}`);
+      if (data.llm_error) lines.push(`llm_error=${data.llm_error}`);
+      if (data.scope) lines.push(`scope=${data.scope}`);
+      if (!lines.length) return;
+      appendAIMessage("debug", lines.join("\n"));
+    }
+
+    function clearAIResult() {
+      currentAIAction = null;
+      const resultBox = document.getElementById("ai-result-box");
+      if (resultBox) resultBox.classList.remove("open");
+    }
+
+    function buildAssistantInterpretMessage(action) {
+      if (!action) return "";
+      if (action.action_type === "clarify" || action.action_type === "answer" || action.action_type === "reject") {
+        return action.reply;
+      }
+      if (shouldSkipAIConfirmation() && action.executable) {
+        return `${action.summary}を確認不要で実行します。`;
+      }
+      if (action.executable && action.needs_confirmation) {
+        const normalized = (action.reply || "").trim().replace(/[。？?]+$/, "");
+        if (/(ですか|ますか|でしょうか|よろしいですか|よろしいでしょうか)$/.test(normalized)) {
+          return `${normalized}？`;
+        }
+        return `${normalized}でよろしいですか？`;
+      }
+      return action.reply;
+    }
+
+    async function interpretAIAction() {
+      const drawer = document.getElementById("ai-assistant-drawer");
+      const input = document.getElementById("ai-message-input");
+      if (!drawer || !input) return;
+      const message = input.value.trim();
+      if (!message) return;
+      appendAIMessage("user", message);
+      const body = new URLSearchParams({
+        scope: drawer.dataset.scope,
+        path: drawer.dataset.path,
+        message: message,
+        history: JSON.stringify(aiConversationHistory),
+      });
+      const response = await fetch("{% url 'aiops:interpret' %}", {
+        method: "POST",
+        headers: { "X-CSRFToken": getCookie("csrftoken") },
+        body,
+      });
+      const data = await response.json();
+      if (!data.ok) {
+        appendAIMessage("assistant", data.error || "解釈に失敗しました。");
+        speakAIMessage(data.error || "解釈に失敗しました。");
+        clearAIResult();
+        return;
+      }
+      appendAIDebug(data.debug);
+      currentAIAction = data.action;
+      document.getElementById("ai-summary").textContent = data.action.summary;
+      document.getElementById("ai-reply").textContent = data.action.reply;
+      document.getElementById("ai-blocked-reason").textContent = data.action.blocked_reason || "";
+      document.getElementById("ai-scope-chip").textContent = data.action.scope === "floor" ? "フロア管理" : "日次管理";
+      document.getElementById("ai-confidence").textContent = data.action.confidence ? `確信度 ${(data.action.confidence * 100).toFixed(0)}%` : "";
+      const executeButton = document.getElementById("ai-execute-button");
+      if (executeButton) {
+        executeButton.style.display = data.action.executable && !shouldSkipAIConfirmation() ? "inline-flex" : "none";
+      }
+      document.getElementById("ai-result-box").classList.add("open");
+      const assistantReply = buildAssistantInterpretMessage(data.action);
+      appendAIMessage("assistant", assistantReply);
+      speakAIMessage(assistantReply);
+      if (data.action.executable && shouldSkipAIConfirmation()) {
+        await executeAIAction();
+      }
+    }
+
+    async function executeAIAction() {
+      const drawer = document.getElementById("ai-assistant-drawer");
+      if (!drawer || !currentAIAction) return;
+      const body = new URLSearchParams({
+        path: drawer.dataset.path,
+        action_type: currentAIAction.action_type,
+        payload: JSON.stringify(currentAIAction.payload || {}),
+      });
+      const response = await fetch("{% url 'aiops:execute' %}", {
+        method: "POST",
+        headers: { "X-CSRFToken": getCookie("csrftoken") },
+        body,
+      });
+      const data = await response.json();
+      if (!data.ok) {
+        appendAIMessage("assistant", data.error || "実行に失敗しました。");
+        await speakAIMessage(data.error || "実行に失敗しました。");
+        return;
+      }
+      appendAIDebug(data.debug);
+      appendAIMessage("assistant", data.message || "実行しました。");
+      await speakAIMessage(data.message || "実行しました。");
+      currentAIAction = null;
+      if (data.redirect_url) {
+        window.location.href = data.redirect_url;
+        return;
+      }
+      clearAIResult();
+    }
+
+    (function initBrowserSpeech() {
+      const voiceButton = document.getElementById("ai-voice-button");
+      const input = document.getElementById("ai-message-input");
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!voiceButton || !input || !SpeechRecognition) {
+        if (voiceButton) {
+          voiceButton.disabled = true;
+          voiceButton.textContent = "音声未対応";
+        }
+        return;
+      }
+      aiRecognition = new SpeechRecognition();
+      aiRecognition.lang = "ja-JP";
+      aiRecognition.interimResults = false;
+      aiRecognition.maxAlternatives = 1;
+      aiRecognition.onstart = function () {
+        aiRecognitionActive = true;
+        voiceButton.classList.remove("secondary");
+        voiceButton.textContent = "聞き取り中...";
+      };
+      aiRecognition.onend = function () {
+        aiRecognitionActive = false;
+        voiceButton.classList.add("secondary");
+        voiceButton.textContent = "音声入力";
+      };
+      aiRecognition.onresult = function (event) {
+        const transcript = event.results?.[0]?.[0]?.transcript || "";
+        input.value = transcript.trim();
+      };
+      aiRecognition.onerror = function () {
+        aiRecognitionActive = false;
+        voiceButton.classList.add("secondary");
+        voiceButton.textContent = "音声入力";
+      };
+      voiceButton.addEventListener("click", function () {
+        startAIVoiceRecognition();
+      });
+    })();
+  </script>
+</body>
+</html>
